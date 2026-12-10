@@ -1,0 +1,105 @@
+.pref-page {
+  max-width: 1050px;
+}
+.pref-page h2,
+.pref-scenarios summary {
+  font-size: 15px;
+  font-weight: 650;
+}
+.pref-section {
+  margin: 0 0 20px;
+}
+.pref-section h2 {
+  margin: 0 0 9px;
+}
+.pref-page .setting > div {
+  min-width: 0;
+}
+.pref-page .setting strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.pref-page select {
+  border: 1px solid #d4dae1;
+  background: #fff;
+  min-height: 33px;
+  border-radius: 6px;
+  padding: 4px 8px;
+  max-width: 160px;
+}
+.pref-scenarios summary {
+  cursor: pointer;
+  padding: 14px 18px;
+}
+.pref-scenarios[open] summary {
+  border-bottom: 1px solid var(--line);
+}
+.pref-device {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid #e8ebef;
+}
+.pref-device .dot {
+  flex-shrink: 0;
+}
+.pref-device strong {
+  flex: 1;
+  min-width: 110px;
+  font-size: 13px;
+}
+.pref-device .btn,
+.pref-page .pref-foot .btn {
+  font-size: 12px;
+  min-height: 29px;
+  padding: 4px 8px;
+}
+.pref-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  padding: 12px 0;
+  flex-wrap: wrap;
+}
+.pref-gate .gate {
+  min-height: 280px;
+  align-content: center;
+}
+.pref-gate .kind {
+  background: #edf0f5;
+  color: #506982;
+  display: grid;
+  place-items: center;
+}
+.pref-gate form {
+  width: min(100%, 310px);
+  text-align: left;
+  margin-top: 5px;
+}
+.pref-gate form > label {
+  font-weight: 600;
+  font-size: 12px;
+}
+.pref-inputrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 5px 0 4px;
+}
+.pref-inputrow .forminput {
+  margin: 0;
+  min-width: 0;
+}
+.pref-gate .pref-error {
+  color: #9d3933;
+  font-size: 12px;
+  text-align: left;
+}
+.pref-gate code {
+  user-select: text;
+}
+
+.selectable-id { user-select: text; overflow-wrap: anywhere; }

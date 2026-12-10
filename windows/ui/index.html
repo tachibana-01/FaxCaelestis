@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>FaxCaelestis · 工作区</title>
+    <link rel="icon" type="image/svg+xml" href="logo.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="permissions.css" />
+    <link rel="stylesheet" href="transfers.css" />
+    <link rel="stylesheet" href="preferences.css" />
+    <link rel="stylesheet" href="commander.css" />
+    <link rel="stylesheet" href="resource-panes.css" />
+    <link rel="stylesheet" href="resource-inspector.css" />
+    <link rel="stylesheet" href="devicebar.css" />
+    <link rel="stylesheet" href="search.css" />
+  </head>
+  <body>
+    <div id="shell" class="commander">
+      <header id="commanderbar"></header>
+      <div id="board"><main id="content" tabindex="-1"></main></div>
+      <footer id="keybar" aria-label="工作台快捷操作" hidden>
+        <button data-command="work" title="返回文件工作台 (Alt+1)"><kbd>Alt+1</kbd><span>返回文件工作台</span></button>
+      </footer>
+    </div>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <header>
+        <h2 id="dialog-title"></h2>
+        <button class="iconbtn" id="dialog-x" aria-label="关闭">×</button>
+      </header>
+      <div id="dialog-body"></div>
+      <footer id="dialog-actions"></footer>
+    </dialog>
+    <div id="menu" role="menu" hidden></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script src="icons.js"></script>
+    <script src="live-ra.js"></script>
+    <script src="permissions.js"></script>
+    <script src="transfers.js"></script>
+    <script src="preferences.js"></script>
+    <script src="temporary.js"></script>
+    <script src="resource-view.js"></script>
+    <script src="marquee.js"></script>
+    <script src="media-preview.js"></script>
+    <script src="resource-inspector.js"></script>
+    <script src="resource-panes.js"></script>
+    <script src="commander.js"></script>
+    <script src="devicebar.js"></script>
+    <script src="search.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

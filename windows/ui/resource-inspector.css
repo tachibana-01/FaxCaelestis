@@ -1,0 +1,71 @@
+.rp-inspector-body {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 15px 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+  user-select: text;
+}
+.ri-title {
+  margin: 0 0 11px;
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ri-icon.kind {
+  width: 46px;
+  height: 46px;
+  margin-bottom: 10px;
+  border-radius: 7px;
+}
+.ri-art {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 68px;
+  margin: 0 0 12px;
+}
+.ri-art.ri-compact {
+  justify-items: start;
+  min-height: 0;
+}
+.ri-art .ri-icon { margin: 0; }
+.ri-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 34vh;
+  object-fit: contain;
+}
+.ri-compact .ri-image { max-height: 98px; }
+.ri-properties {
+  display: grid;
+  grid-template-columns: minmax(3.8em, max-content) minmax(0, 1fr);
+  align-content: start;
+  gap: 8px 9px;
+  margin: 0;
+}
+.ri-properties dt, .ri-note { color: var(--muted); }
+.ri-properties dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.ri-note {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.ri-text {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+  font: inherit;
+}
+.ri-code {
+  font-family: Consolas, 'Cascadia Mono', monospace;
+}

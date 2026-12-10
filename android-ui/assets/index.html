@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>FaxCaelestis</title>
+    <link rel="stylesheet" href="mobile.css" />
+    <link rel="stylesheet" href="resources.css" />
+    <link rel="stylesheet" href="composer.css" />
+    <link rel="stylesheet" href="secondary.css" />
+  </head>
+  <body>
+    <main id="main" tabindex="-1"></main>
+    <aside id="composer" aria-label="添加临时资源" hidden></aside>
+    <nav id="tabs" aria-label="主导航"></nav>
+    <div id="pull-refresh" role="status" hidden><span aria-hidden="true"></span><span class="pull-label"></span></div>
+    <div id="overlay"></div>
+    <div id="toast" role="status"></div>
+    <script src="native.js"></script>
+    <script src="icons.js"></script>
+    <script src="resources.js"></script>
+    <script src="composer.js"></script>
+    <script src="pull-refresh.js"></script>
+    <script src="secondary.js"></script>
+    <script src="device.js"></script>
+    <script src="mobile.js"></script>
+  </body>
+</html>

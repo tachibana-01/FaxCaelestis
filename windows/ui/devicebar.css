@@ -1,0 +1,263 @@
+/* The compact host can be shorter than the file browser's minimum height.
+   Apply these overrides only when this document actually shows a launcher. */
+body:is([data-layout='strip'], [data-layout='rail']) #shell:has(.devicebar) {
+  min-width: 0;
+  min-height: 0;
+  height: 100dvh;
+  background: white;
+}
+body:is([data-layout='strip'], [data-layout='rail']) #shell:has(.devicebar) > :is(#commanderbar, #keybar) {
+  display: none;
+}
+body:is([data-layout='strip'], [data-layout='rail']) #board > #content:has(.devicebar) {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.devicebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: white;
+  color: var(--ink);
+}
+.db-head,
+.db-foot,
+.db-brand,
+.db-controls,
+.db-caption small {
+  display: flex;
+  align-items: center;
+}
+.db-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.db-open {
+  flex: none;
+  margin-left: auto;
+  color: #55759b;
+}
+.db-open[hidden] { display: none; }
+.db-head {
+  justify-content: space-between;
+  gap: 7px;
+  padding: 5px 12px;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 35px;
+  border-bottom: 1px solid #e2e6ec;
+}
+.db-brand {
+  gap: 7px;
+  color: #283950;
+}
+.db-brand b {
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.4px;
+}
+.db-controls {
+  gap: 3px;
+}
+.db-controls button,
+.db-controls select {
+  height: 25px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: #4d5969;
+  background: #fff;
+  cursor: pointer;
+  font-size: 11.5px;
+}
+.db-controls button {
+  display: grid;
+  place-items: center;
+  min-width: 25px;
+}
+.db-controls :is(button, select):hover {
+  border-color: var(--line);
+  background: #f5f7fa;
+}
+.db-roster {
+  display: flex;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #b7c1cd transparent;
+}
+.devicebar [data-open-peer] {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 10px;
+  position: relative;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: #fff;
+  color: #455467;
+}
+.db-strip .db-roster {
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 5px 8px;
+}
+.db-strip .db-roster button {
+  flex: 1 0 117px;
+  height: min(100%, 54px);
+  max-width: 221px;
+}
+.db-rail .db-roster {
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 6px;
+}
+.db-local {
+  padding: 6px 6px 2px;
+  flex: none;
+}
+.db-local [data-open-peer] { width: 100%; }
+.db-rail [data-open-peer] {
+  flex: 0 0 auto;
+  min-height: 43px;
+}
+.devicebar [data-open-peer]:hover {
+  background: #f4f6f9;
+  color: #2f4157;
+}
+.devicebar [data-open-peer][aria-selected='true'] {
+  background: var(--selected);
+  border-color: #cfddf1;
+  color: #244f85;
+}
+.devicebar [data-open-peer]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.db-search {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin: 3px 8px 0;
+  padding: 1px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+}
+.db-search:focus-within { border-color: var(--focus); }
+.db-search input, .db-search select, .db-search button {
+  height: 27px;
+  min-width: 0;
+  padding: 0 5px;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  font-size: 12px;
+}
+.db-search input { flex: 1; width: 0; }
+.db-search select { border-right: 1px solid var(--line); cursor: pointer; }
+.db-search button { display: grid; place-items: center; min-width: 28px; cursor: pointer; color: var(--muted); }
+.db-search button:hover { background: #f4f6f9; }
+.db-empty { margin: 9px 6px; color: var(--muted); font-size: 12px; }
+.db-pin { display: inline-flex; margin-left: auto; flex: none; color: #55759b; }
+.db-pin + .db-open { margin-left: 0; }
+.db-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.db-caption {
+  min-width: 0;
+  display: block;
+}
+.db-caption strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 580;
+}
+.db-caption small {
+  gap: 5px;
+  color: var(--muted);
+  line-height: 1.35;
+  font-size: 10.5px;
+}
+.db-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #348563;
+}
+.db-dot.db-off {
+  background: #97a2ae;
+}
+.db-foot {
+  flex: none;
+  min-width: 0;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 12px;
+  border-top: 1px solid var(--line);
+  background: #f8f9fb;
+  color: #67717e;
+  font-size: 10.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.db-rail .db-head {
+  padding-inline: 9px;
+}
+.db-rail .db-foot {
+  padding-inline: 9px;
+}
+@media (max-height: 122px) {
+  .db-strip .db-head {
+    min-height: 27px;
+    padding-block: 1px;
+  }
+  .db-strip .db-foot {
+    padding-block: 1px;
+  }
+  .db-strip .db-roster {
+    padding-block: 2px;
+  }
+}
+@media (max-width: 245px) {
+  .db-rail .db-brand b {
+    font-size: 13px;
+  }
+  .db-rail .db-brand {
+    gap: 4px;
+  }
+  .db-rail .db-foot span:last-child {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .devicebar [data-open-peer][aria-selected='true'] {
+    border-color: Highlight;
+  }
+}

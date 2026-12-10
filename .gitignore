@@ -1,0 +1,11 @@
+/.work/
+/build/
+*.apk
+*.p12
+*.jks
+*.keystore
+*.pass
+*.pem
+.env
+.env.*
+/local.properties

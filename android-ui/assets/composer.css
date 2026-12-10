@@ -1,0 +1,45 @@
+#composer {
+  flex: none;
+  background: #fafbfd;
+  border-top: 1px solid #dfe5ed;
+  padding: 5px 10px 7px;
+  color: #35465e;
+}
+#composer[hidden], #composer [hidden] { display: none; }
+.compose-row { display: flex; align-items: flex-end; gap: 4px; }
+.compose-row button {
+  display: grid; place-items: center; flex: none; width: 40px; min-height: 42px;
+  padding: 0; border-radius: 10px;
+}
+.compose-row textarea {
+  flex: 1; min-width: 0; min-height: 40px; max-height: 100px; margin: 1px 0;
+  padding: 8px 11px; border: 1px solid #dce2eb; border-radius: 12px; resize: none;
+  background: white; color: #192437; outline: 0; font: inherit; line-height: 22px;
+  overflow-y: auto;
+}
+.compose-row textarea:focus { border-color: #88a9d9; }
+.compose-row textarea::placeholder { color: #788394; }
+.compose-row .compose-post {
+  min-width: 50px; width: auto; min-height: 36px; margin: 3px 0; padding: 0 9px;
+  border-radius: 10px; color: white; background: #225fcc; font-weight: 600; font-size: 14px;
+}
+.compose-row .compose-post:disabled { opacity: 1; color: #627a9f; background: #e4ecf8; }
+.compose-preview {
+  display: flex; align-items: center; gap: 9px; width: fit-content; max-width: 100%;
+  padding: 3px 4px; margin: 2px 0 5px 4px; background: #edf2f9; border-radius: 9px;
+  font-size: 12px;
+}
+.compose-preview img { display: block; width: 48px; height: 42px; object-fit: contain; border-radius: 5px; background: white; }
+.compose-preview button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; }
+.compose-path {
+  display: flex; align-items: center; gap: 4px; min-height: 30px; margin: 0 0 2px 4px;
+  padding: 2px 5px; border-radius: 6px; color: #516d93; font-size: 12px;
+}
+@media (max-width: 350px) {
+  #composer { padding-inline: 6px; }
+  .compose-row { gap: 2px; }
+}
+@media (max-height: 360px) {
+  .compose-row textarea { max-height: 62px; }
+  .compose-preview img { height: 32px; }
+}
