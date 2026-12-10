@@ -45,7 +45,7 @@ $arguments = @(
     "/out:$(Join-Path $target 'FaxCaelestis.exe')"
 )
 if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'ui/icon.ico')) { $arguments += "/win32icon:$(Join-Path $PSScriptRoot 'ui/icon.ico')" }
-& $compiler @arguments (Join-Path $PSScriptRoot 'Host.cs') (Join-Path $PSScriptRoot 'ProductEngine.cs') (Join-Path $PSScriptRoot 'ProductSettings.cs') (Join-Path $PSScriptRoot 'WindowPlacement.cs') (Join-Path $PSScriptRoot 'ResourceThumbnail.cs')
+& $compiler @arguments (Join-Path $PSScriptRoot 'Host.cs') (Join-Path $PSScriptRoot 'ProductEngine.cs') (Join-Path $PSScriptRoot 'ProductSettings.cs') (Join-Path $PSScriptRoot 'WindowPlacement.cs') (Join-Path $PSScriptRoot 'ResourceThumbnail.cs') (Join-Path $PSScriptRoot 'ShellFolderPicker.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Desktop host compilation failed.' }
 $ui = Join-Path $PSScriptRoot 'ui'
 $go = Join-Path $project '.work/toolchain/go/bin/go.exe'

@@ -16,6 +16,9 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyTitle("FaxCaelestis")]
 [assembly: System.Reflection.AssemblyProduct("FaxCaelestis")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.2.0")]
 [assembly: System.Reflection.AssemblyDescription("Windows 资源交换")]
 
 internal static class Program {
@@ -411,8 +414,10 @@ internal sealed class DeviceWindow : Form {
                 using (var dialog = new OpenFileDialog { Multiselect=true, Title="登记到本机开放区", Filter="所有文件 (*.*)|*.*", RestoreDirectory=true })
                     return !smoke && dialog.ShowDialog(this)==DialogResult.OK ? dialog.FileNames : new string[0];
             case "pickFolder":
-                using (var dialog = new FolderBrowserDialog { Description="选择文件夹", ShowNewFolderButton=true })
-                    return !smoke && dialog.ShowDialog(this)==DialogResult.OK ? dialog.SelectedPath : "";
+                if (smoke) return "";
+                // Leave the WebView2 message callback before entering the Shell's modal loop.
+                await Task.Yield();
+                return IsDisposed || Disposing ? "" : ShellFolderPicker.Show(Handle);
             case "fetch":
                 if (String.IsNullOrWhiteSpace(Field(args,"destination"))) args["destination"] = main.preferences.destination;
                 break;

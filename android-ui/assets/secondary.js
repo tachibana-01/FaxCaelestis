@@ -141,7 +141,41 @@ window.MobileSecondary = (() => {
       const peerRow=p=>`<button type="button" class="sec-pref" data-medium="${h(p.id)}"><span>${h(UI.name(p.id)||p.name)}</span><small>${h(!p.medium||p.medium==='auto'?'自动选择':p.medium)}</small>${icon('chevron',16)}</button>`;
       return UI.header('设备连接',true)+`<div class="sec-body" data-secondary="network">${heading('本机连接信息')}<div class="sec-card">${attribute('设备名称',local.name||'读取中')}${attribute('设备指纹',local.id||'读取中')}${attribute('连接地址',addresses.join('\n')||'暂无可用地址')}${rowAction('connect','手动连接设备','','plus')}</div>${heading('设备通信介质')}<div class="sec-card">${peers.length?peers.map(peerRow).join(''):empty('desktop','暂无可选择通信介质的设备')}</div></div>`;
     }
-    return UI.header('设置',false)+`<div class="sec-body" data-secondary="settings">${heading('文件接收')}<div class="sec-card">${rowAction('destination','默认接收位置',s.destinationLabel||s.destination||'选择接收文件夹','folder')}</div>${heading('设备与运行')}<div class="sec-card">${rowAction('network','设备连接','地址与通信介质','desktop')}${rowAction('exit','退出 FaxCaelestis','','x')}</div>${heading('关于')}<div class="sec-card"><div class="sec-about"><img alt="" src="logo.svg"><div class="sec-stack"><strong>FaxCaelestis</strong><small>Android${s.version?' · '+h(s.version):''}</small></div></div></div></div>`;
+    return UI.header('设置',false)+`<div class="sec-body" data-secondary="settings">${heading('文件接收')}<div class="sec-card">${rowAction('destination','默认接收位置',s.destinationLabel||s.destination||'选择接收文件夹','folder')}</div>${heading('设备与运行')}<div class="sec-card">${rowAction('network','设备连接','地址与通信介质','desktop')}</div>${heading('关于')}<div class="sec-card"><button type="button" class="sec-about" data-sec-action="about" aria-label="关于 FaxCaelestis" aria-haspopup="dialog">${brand('Android')}${icon('chevron',16)}</button></div></div>`;
+  }
+  function brand(subtitle) {
+    return `<img alt="" src="logo.svg"><span class="sec-stack"><strong>FaxCaelestis</strong><small>${h(subtitle)}</small></span>`;
+  }
+  async function about() {
+    const route=UI.route();
+    const info=await UI.call('appInfo');
+    if(UI.route()!==route) return;
+    const version=info.versionName ? '版本 '+info.versionName : '版本信息不可用';
+    const build=info.versionCode!=null ? '（'+info.versionCode+'）' : '';
+    const repo=info.repositoryUrl ? rowAction('repository','GitHub 仓库','','link') : '';
+    const box=UI.dialog('关于 FaxCaelestis',`
+      <div class="sec-about sec-about-brand">${brand('Android · '+version+build)}</div>
+      <div class="sec-card sec-about-links">${repo}
+        <details class="sec-licenses"><summary class="sec-pref">${icon('file')}<span>开源许可证</span><small>${h(info.license)}</small>${icon('chevron',16)}</summary><div class="sec-licenses-body"></div></details>
+      </div>
+      <button type="button" class="sheet-end" data-dismiss>关闭</button>`);
+    box.setAttribute('aria-label','关于 FaxCaelestis');
+    box.querySelector('[data-dismiss]').onclick=UI.back;
+    const repository=box.querySelector('[data-sec-action="repository"]');
+    if(repository) repository.onclick=()=>UI.run(()=>UI.call('openRepository'));
+    const licenses=box.querySelector('.sec-licenses'), body=licenses.querySelector('.sec-licenses-body');
+    licenses.ontoggle=async()=>{
+      if(!licenses.open||body.hasChildNodes()) return;
+      body.textContent='正在读取许可文本…';
+      try {
+        const notices=await UI.call('licenses');
+        body.innerHTML=notices.map(notice=>`<h3>${h(notice.name)}</h3><pre>${h(notice.text)}</pre>`).join('');
+      } catch(e) {
+        body.replaceChildren();
+        licenses.open=false;
+        UI.toast(e.message||String(e));
+      }
+    };
   }
   async function command(op, args, options={}) {
     let result;
@@ -230,7 +264,7 @@ window.MobileSecondary = (() => {
       case 'connect':
         UI.prompt('手动连接设备','',value=>{const address=String(value||'').trim();if(address)return command('connect',{address},{message:'设备已连接'});},{label:'对方设备的连接地址',message:'在对方的设置中查看 IP 地址和端口。'});
         break;
-      case 'exit': UI.confirm('退出 FaxCaelestis？','将停止对外开放资源，并中断进行中的传输。',()=>command('quit',{},{refresh:false}));break;
+      case 'about': return UI.run(about);
     }
   }
   function afterRender(route) {

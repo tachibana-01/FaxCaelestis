@@ -150,4 +150,20 @@
 .sec-detail-name { display: flex; align-items: center; gap: 11px; padding: 11px 4px 18px; overflow-wrap: anywhere; }
 .sec-about { min-height: 71px; }
 .sec-about img { width: 38px; height: 38px; object-fit: contain; }
+.sec-about > svg { color: #8b98aa; }
+button.sec-about:active, .sec-licenses summary:active { background: #edf3fc; }
+.sec-about-brand { padding: 8px 6px 18px; }
+.sec-about-brand img { width: 44px; height: 44px; }
+.sec-about-brand strong { font-size: 18px; }
+.sec-about-brand small { white-space: normal; overflow-wrap: anywhere; }
+.sec-about-links > button + details { border-top: 1px solid #eef1f5; }
+.sec-licenses summary { cursor: pointer; list-style: none; }
+.sec-licenses summary::-webkit-details-marker { display: none; }
+.sec-licenses[open] summary > svg:last-child { transform: rotate(90deg); }
+.sec-licenses-body {
+  max-height: 38vh; overflow: auto; overscroll-behavior: contain;
+  padding: 0 13px 12px; color: #536175; font-size: 13px;
+}
+.sec-licenses-body h3 { margin: 10px 0 6px; font-size: 14px; color: #24354c; }
+.sec-licenses-body pre { font: inherit; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; margin: 0 0 14px; }
 .sec-note { margin: 0; padding: 0 13px 15px; font-size: 13px; color: #627188; line-height: 1.65; }

@@ -6,6 +6,8 @@ FaxCaelestis lets each device share a read-only **Resource Area** (RA). The pers
 
 [Download from GitHub Releases](https://github.com/tachibana-01/FaxCaelestis/releases/latest)
 
+Windows uses the native File Explorer folder picker when you add a folder or choose where to receive files. On Android, open **Settings → About FaxCaelestis** to view the installed version, visit the GitHub repository, or read open-source licenses offline.
+
 | Platform | Install |
 | --- | --- |
 | **Windows x64** | Extract `FaxCaelestis-Windows-x64.zip` and run `FaxCaelestis.exe` from the extracted folder. Verified on Windows 11. Requires .NET Framework 4.8 and [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section). |
@@ -24,7 +26,7 @@ You can share files, folders, and temporary text or images. Search across your o
 - The release supports direct transfers over reachable IP links. Guest Wi-Fi isolation, VPN routing, or firewalls can prevent discovery or connection. Bluetooth and USB data-cable transfers are outside the supported release paths.
 - On Windows, closing the device bar leaves the app in the tray. On Android, the foreground service can continue in the background, but system power settings can still interrupt transfers. Temporary items are cleared when the device service exits.
 - Android document providers can limit random reads and resume. For cloud documents with that limitation, save a local copy before sharing. Files in the app's private receive directory are removed on uninstall. Export files you want to keep.
-- An Android update requires the same signing certificate and a compatible version code. This release uses the existing official certificate. Builds signed with a different key cannot replace it in place.
+- An Android update requires the same signing certificate and a compatible version code. The official APK reports version 1.2 (code 3) and uses the existing signing certificate, so it can update the previous official release in place and keep app data. Builds signed with a different key cannot replace it in place.
 
 ## Build from source
 

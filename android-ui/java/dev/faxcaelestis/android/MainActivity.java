@@ -3,6 +3,7 @@ package dev.faxcaelestis.android;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.*;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -42,6 +43,7 @@ import android.widget.FrameLayout;
 import android.window.OnBackInvokedDispatcher;
 
 public final class MainActivity extends Activity {
+    private static final String REPOSITORY_URL = "https://github.com/tachibana-01/FaxCaelestis";
     private WebView view;
     private final ExecutorService workers=Executors.newFixedThreadPool(8);
     private CompletableFuture<EngineService> engine=new CompletableFuture<>();
@@ -260,7 +262,40 @@ public final class MainActivity extends Activity {
             });
         }
     }
+    private JSONObject appInfo() throws Exception {
+        PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+        long code = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        return new JSONObject().put("versionName", info.versionName).put("versionCode", code)
+            .put("repositoryUrl", REPOSITORY_URL).put("license", "MIT");
+    }
+
+    private JSONObject licenseNotice(String name, String asset) throws Exception {
+        StringBuilder text = new StringBuilder();
+        try (Reader reader = new InputStreamReader(getAssets().open("licenses/" + asset), java.nio.charset.StandardCharsets.UTF_8)) {
+            char[] buffer = new char[2048];
+            int read;
+            while ((read = reader.read(buffer)) != -1) text.append(buffer, 0, read);
+        }
+        return new JSONObject().put("name", name).put("text", text.toString());
+    }
+
     private Object dispatch(String op,JSONObject args) throws Exception {
+        switch (op) {
+            case "appInfo": return appInfo();
+            case "licenses":
+                return new JSONArray().put(licenseNotice("FaxCaelestis · MIT", "FaxCaelestis-LICENSE.txt"))
+                    .put(licenseNotice("Go · BSD-3-Clause", "Go-LICENSE.txt"))
+                    .put(licenseNotice("golang.org/x/sys · BSD-3-Clause", "Go-sys-LICENSE.txt"));
+            case "openRepository":
+                return onUi(() -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REPOSITORY_URL)).addCategory(Intent.CATEGORY_BROWSABLE));
+                    } catch (ActivityNotFoundException e) {
+                        throw new IOException("未找到可以打开 GitHub 的应用", e);
+                    }
+                    return true;
+                });
+        }
         EngineService service=engine.get(15,TimeUnit.SECONDS);
         switch(op){
             case "pickFiles":case "pickFolder":return register(service,op.equals("pickFolder"));
@@ -313,8 +348,6 @@ public final class MainActivity extends Activity {
                 Object result=service.raw(op,args).get();
                 service.exports.prefs.edit().remove("pending."+args.getString("id")).apply();return result;
             }
-            case "quit":
-                runOnUiThread(()->{stopService(new Intent(this,EngineService.class));finishAndRemoveTask();});return true;
             case "remove":{
                 Object reply=service.raw(op,args).get();
                 SharedPreferences grants=getSharedPreferences("resource-grants",0);

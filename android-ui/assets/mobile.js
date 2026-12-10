@@ -75,6 +75,7 @@
     overlay.firstChild.onclick = (e) => {
       if (e.target === overlay.firstChild) closeSheet();
     };
+    return overlay.querySelector('.sheet-box');
   }
   function sheet(title, choices) {
     dialog(
@@ -342,6 +343,7 @@
     back,
     render,
     sheet,
+    dialog,
     prompt,
     confirm,
     state,
