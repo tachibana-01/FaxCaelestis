@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"net"
@@ -35,7 +37,37 @@ func requestAndroidPlatform(ctx context.Context, payload any) (net.Conn, func(),
 func init() {
 	if os.Getenv("FAX_SAF_SOCKET") != "" {
 		platformIPv4Links = androidIPv4Links
+		platformClipboardPNG = androidClipboardPNG
 	}
+}
+
+func androidClipboardPNG(ctx context.Context, name string) ([]byte, error) {
+	socket, closeSocket, err := requestAndroidPlatform(ctx, map[string]string{"op": "clipboardPng", "name": name})
+	if err != nil {
+		return nil, err
+	}
+	defer closeSocket()
+	reader := bufio.NewReader(socket)
+	header, err := reader.ReadSlice('\n')
+	if err != nil {
+		return nil, err
+	}
+	var reply struct {
+		Size  int
+		Error string
+	}
+	if err = json.Unmarshal(header, &reply); err != nil {
+		return nil, err
+	}
+	if reply.Error != "" {
+		return nil, errors.New(reply.Error)
+	}
+	if reply.Size <= 0 || reply.Size > 16<<20 {
+		return nil, fs.ErrInvalid
+	}
+	data := make([]byte, reply.Size)
+	_, err = io.ReadFull(reader, data)
+	return data, err
 }
 
 // Android can prohibit the application's netlink requests. The service reads

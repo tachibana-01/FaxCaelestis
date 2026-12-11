@@ -1,13 +1,10 @@
 package dev.faxcaelestis.android;
 
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.*;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -48,6 +45,7 @@ import android.window.OnBackInvokedDispatcher;
 public final class MainActivity extends Activity {
     private static final String REPOSITORY_URL = "https://github.com/tachibana-01/FaxCaelestis";
     private WebView view;
+    private Photos photos;
     private final ExecutorService workers=Executors.newFixedThreadPool(8);
     private CompletableFuture<EngineService> engine=new CompletableFuture<>();
     private CompletableFuture<Intent> choosing;
@@ -63,6 +61,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        photos=new Photos(this);
         Window window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
@@ -284,17 +283,9 @@ public final class MainActivity extends Activity {
 
     private Object dispatch(String op,JSONObject args) throws Exception {
         switch (op) {
-            case "sharingPower": return sharingPower();
-            case "openSharingPower": return onUi(() -> {
-                JSONObject policy=sharingPower();
-                Uri app=Uri.fromParts("package",getPackageName(),null);
-                Intent details=new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,app);
-                // Some phones freeze the app's UID independently of the standard
-                // Doze exemption. Their per-app controls live in system app info.
-                Intent target=policy.getBoolean("restricted") || policy.getBoolean("exempt")
-                    ? details : new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,app);
-                try {startActivityForResult(target,48);}
-                catch(ActivityNotFoundException | SecurityException unavailable){startActivityForResult(details,48);}
+            case "isBatteryExempt": return isBatteryExempt();
+            case "openBatteryExemptionSettings": return onUi(() -> {
+                openBatteryExemptionSettings();
                 return true;
             });
             case "appInfo": return appInfo();
@@ -315,10 +306,17 @@ public final class MainActivity extends Activity {
         EngineService service=engine.get(15,TimeUnit.SECONDS);
         switch(op){
             case "pickFiles":case "pickFolder":return register(service,op.equals("pickFolder"));
-            case "pickImage":{
-                Intent result=pick(Intent.ACTION_OPEN_DOCUMENT,"image/*",false,false);
-                return result==null?JSONObject.NULL:picture(result.getData());
+            case "pickPhotos":{
+                String usage=args.getString("usage");
+                boolean stored="register".equals(usage);
+                if(!stored && !"temp".equals(usage) && !"draft".equals(usage))throw new IOException("未知图片操作");
+                Intent result=pick(photos.pickers(stored));
+                if(result==null)return new JSONArray();
+                return stored ? registerSelection(service,result,false,true)
+                    : photos.temporary(service,chosenUris(result),"draft".equals(usage));
             }
+            case "publishPhoto":return photos.publishDraft(service,args.getString("token"));
+            case "discardPhoto":photos.discard(args.getString("token"));return true;
             case "clipboardRead":return readClipboard();
             case "clipboardWrite":return setClipboard(args);
             case "receiveLocation":return service.exports.location();
@@ -391,28 +389,53 @@ public final class MainActivity extends Activity {
     private <T> T onUi(Callable<T> action) throws Exception {
         FutureTask<T> job=new FutureTask<>(action);runOnUiThread(job);return job.get();
     }
-    private JSONObject sharingPower() throws JSONException {
-        return new JSONObject()
-            .put("exempt",getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()))
-            .put("restricted",Build.VERSION.SDK_INT>=28 && getSystemService(ActivityManager.class).isBackgroundRestricted());
+    private boolean isBatteryExempt(){
+        return getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+    }
+    private void openBatteryExemptionSettings() throws IOException {
+        if(!isBatteryExempt())try{
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.fromParts("package",getPackageName(),null)));
+            return;
+        }catch(ActivityNotFoundException | SecurityException unavailable){ /* Use the system list instead. */ }
+        try{startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}
+        catch(ActivityNotFoundException | SecurityException unavailable){openAppSettings();}
+    }
+    private void openAppSettings() throws IOException {
+        try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package",getPackageName(),null)));}
+        catch(ActivityNotFoundException | SecurityException unavailable){
+            throw new IOException("请在系统设置中打开 FaxCaelestis 的应用信息",unavailable);
+        }
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(view!=null)view.evaluateJavascript("window.MobileSecondary?.refreshPower()",null);
     }
     private Intent pick(String action,String type,boolean many,boolean write) throws Exception {
+        Intent intent=new Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        if(type!=null)intent.setType(type).addCategory(Intent.CATEGORY_OPENABLE);
+        if(many)intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
+        if(write)intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        return pick(Collections.singletonList(intent));
+    }
+    private Intent pick(List<Intent> candidates) throws Exception {
         CompletableFuture<Intent> result=new CompletableFuture<>();
         onUi(()->{
             if(choosing!=null)throw new IOException("请先完成当前系统文件选择");
-            Intent intent=new Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-            if(type!=null)intent.setType(type).addCategory(Intent.CATEGORY_OPENABLE);
-            if(many)intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
-            if(write)intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             choosing=result;
-            try{startActivityForResult(intent,37);}catch(RuntimeException e){choosing=null;throw e;}
-            return true;
+            try{
+                for(Intent intent:candidates){
+                    try{startActivityForResult(intent,37);return true;}
+                    catch(ActivityNotFoundException unavailable){ /* Try the next system picker. */ }
+                }
+                throw new IOException("系统没有可用的选择器");
+            }catch(Exception e){choosing=null;throw e;}
         });
         return result.get();
     }
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);
-        if(request==48 && view!=null)view.evaluateJavascript("window.MobileSecondary?.refreshPower()",null);
         if(request==37 && choosing!=null){CompletableFuture<Intent> f=choosing;choosing=null;f.complete(code==RESULT_OK?data:null);}
     }
     private void persist(Intent result,Uri uri,boolean write) throws IOException {
@@ -427,18 +450,36 @@ public final class MainActivity extends Activity {
     }
     private JSONArray register(EngineService service,boolean folder) throws Exception {
         Intent result=folder?pick(Intent.ACTION_OPEN_DOCUMENT_TREE,null,false,false):pick(Intent.ACTION_OPEN_DOCUMENT,"*/*",true,false);
-        JSONArray list=new JSONArray();if(result==null)return list;
+        return result==null?new JSONArray():registerSelection(service,result,folder,false);
+    }
+    private static Set<Uri> chosenUris(Intent result) throws IOException {
         Set<Uri> chosen=new LinkedHashSet<>();
+        if(result.getData()!=null)chosen.add(result.getData());
         if(result.getClipData()!=null)for(int i=0;i<result.getClipData().getItemCount();i++)chosen.add(result.getClipData().getItemAt(i).getUri());
-        else chosen.add(result.getData());
+        for(Uri uri:chosen)if(uri==null || !"content".equals(uri.getScheme()))throw new IOException("系统未返回可读取的资源");
+        return chosen;
+    }
+    private JSONArray registerSelection(EngineService service,Intent result,boolean folder,boolean images) throws Exception {
+        JSONArray list=new JSONArray();
         Documents docs=new Documents(this);
-        for(Uri uri:chosen){
-            persist(result,uri,false);Documents.Entry entry=docs.resolve(uri,null);
-            if(entry.dir!=folder || !Documents.safeName(entry.name))throw new IOException("此资源名称或类型无法加入开放区");
-            JSONObject item=entry.metadata().put("uri",uri.toString());
-            String alias=(String)service.raw("registerDocument",item).get();
-            getSharedPreferences("resource-grants",0).edit().putString(alias,uri.toString()).apply();
-            list.put(item.put("name",alias));
+        try{
+            for(Uri uri:chosenUris(result)){
+                // Validate metadata while the picker grant is live, before retaining access.
+                Documents.Entry entry=docs.info(Documents.rootDocument(uri));
+                if(entry.dir!=folder || !Documents.safeName(entry.name))throw new IOException("此资源名称或类型无法加入开放区");
+                if(images && !entry.mime.startsWith("image/"))throw new IOException("所选项目不是图片");
+                if(images){
+                    try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+                    catch(SecurityException denied){throw new IOException("相册未提供长期读取授权，请通过「选择文件」登记原图",denied);}
+                }else persist(result,uri,false);
+                JSONObject item=entry.metadata().put("uri",uri.toString());
+                String alias=(String)service.raw("registerDocument",item).get();
+                getSharedPreferences("resource-grants",0).edit().putString(alias,uri.toString()).apply();
+                list.put(item.put("name",alias));
+            }
+        }catch(Exception e){
+            if(list.length()>0)throw new IOException("已登记 "+list.length()+" 项。"+PlatformSocket.message(e),e);
+            throw e;
         }
         return list;
     }
@@ -453,34 +494,9 @@ public final class MainActivity extends Activity {
         CharSequence text=item.getText();if(text==null || text.length()==0)throw new IOException("剪贴板中没有文字或图片");
         return new JSONObject().put("kind","text").put("text",text.toString());
     }
-    private synchronized JSONObject picture(Uri uri) throws Exception {
+    private JSONObject picture(Uri uri) throws Exception {
         if(uri==null || !"content".equals(uri.getScheme()))throw new IOException("图片来源不可用");
-        BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
-        try(InputStream in=getContentResolver().openInputStream(uri)){BitmapFactory.decodeStream(in,null,bounds);}
-        if(bounds.outWidth<=0 || bounds.outHeight<=0 || (long)bounds.outWidth*bounds.outHeight>16000000L)
-            throw new IOException("此图片无法作为临时图片，请使用「选择文件」共享原图");
-        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-        if("image/png".equals(bounds.outMimeType)){
-            try(InputStream in=getContentResolver().openInputStream(uri)){
-                byte[] buf=new byte[65536];int n;
-                while((n=in.read(buf))!=-1){if(bytes.size()+n>16<<20)throw new IOException("临时图片上限为 16 MiB");bytes.write(buf,0,n);}
-            }
-        }else{
-            Bitmap bitmap;
-            try(InputStream in=getContentResolver().openInputStream(uri)){bitmap=BitmapFactory.decodeStream(in);}
-            if(bitmap==null)throw new IOException("无法读取图片");
-            try{
-                OutputStream bounded=new OutputStream(){
-                    @Override public void write(int b) throws IOException {if(bytes.size()>=16<<20)throw new IOException("临时图片超过 16 MiB");bytes.write(b);}
-                    @Override public void write(byte[] b,int off,int len) throws IOException {
-                        if(len>(16<<20)-bytes.size())throw new IOException("临时图片超过 16 MiB");
-                        bytes.write(b,off,len);
-                    }
-                };
-                if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,bounded))throw new IOException("图片无法在 16 MiB 内保存，请使用「选择文件」");
-            }finally{bitmap.recycle();}
-        }
-        if(bytes.size()>16<<20)throw new IOException("临时图片上限为 16 MiB，可共享原文件");
+        ByteArrayOutputStream bytes=ClipboardImages.png(getContentResolver(),uri);
         return new JSONObject().put("kind","image").put("data","data:image/png;base64,"+Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP));
     }
     private boolean setClipboard(JSONObject args) throws Exception {

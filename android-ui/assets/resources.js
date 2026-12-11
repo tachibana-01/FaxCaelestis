@@ -283,23 +283,26 @@ window.MobileRA = (() => {
   }
   async function add(op,args={}){
     const v=view;
+    let refresh=true;
     try{
-      if(op==='clipboardRead' || op==='pickImage'){
+      if(op==='clipboardRead'){
         const content=await UI.call(op,{});
         if(!content || !content.kind)return;
         if(!['image','text'].includes(content.kind))throw Error('剪贴板中没有可添加的文字或图片');
         await UI.call('temp',content);
       }else{
-        await UI.call(op,args);
+        const result=await UI.call(op,args);
+        if(Array.isArray(result) && !result.length)refresh=false;
       }
-    }finally{await load(v,true);}
+    }finally{if(refresh)await load(v,true);}
   }
   function addMenu({pasteDraft}={}){
     UI.sheet('添加资源',[
       {label:'选择文件',icon:'file',run:act(()=>add('pickFiles'))},
       {label:'选择文件夹',icon:'folder',run:act(()=>add('pickFolder'))},
+      {label:'选择图片',icon:'image',run:act(()=>add('pickPhotos',{usage:'register'}))},
       {label:'添加临时文字',icon:'text',run:()=>UI.prompt('添加临时文字','',s=>{if(s?.trim())return act(()=>add('temp',{kind:'text',text:s}))();})},
-      {label:'添加临时图片',icon:'image',run:act(()=>add('pickImage'))},
+      {label:'添加临时图片',icon:'image',run:act(()=>add('pickPhotos',{usage:'temp'}))},
       {label:pasteDraft?'粘贴到草稿':'从剪贴板添加',icon:'copy',run:pasteDraft || act(()=>add('clipboardRead'))}
     ]);
   }

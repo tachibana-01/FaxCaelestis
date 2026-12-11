@@ -5,6 +5,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
+import android.provider.OpenableColumns;
 import org.json.*;
 import java.io.*;
 import java.util.*;
@@ -14,7 +15,8 @@ final class Documents {
     static final String[] COLUMNS = {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
             Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS};
     final ContentResolver resolver;
-    Documents(Context context) { resolver = context.getContentResolver(); }
+    private final Context context;
+    Documents(Context context) { this.context=context; resolver = context.getContentResolver(); }
 
     static final class Entry {
         final Uri uri;
@@ -30,6 +32,10 @@ final class Documents {
             flags=cursor.getInt(5);
             size = dir || cursor.isNull(3) || (flags & Document.FLAG_VIRTUAL_DOCUMENT) != 0 ? -1 : cursor.getLong(3);
             modified = cursor.isNull(4) ? 0 : cursor.getLong(4);
+        }
+        Entry(Uri uri,String name,String mime,long size){
+            this.uri=uri;this.id=uri.toString();this.name=name;this.mime=mime;
+            this.size=size;modified=0;flags=0;dir=false;
         }
         JSONObject metadata() throws JSONException {
             return new JSONObject().put("name", name).put("dir",dir).put("size",size).put("modified",modified);
@@ -52,9 +58,21 @@ final class Documents {
         return DocumentsContract.isTreeUri(root) ? DocumentsContract.buildDocumentUriUsingTree(root, DocumentsContract.getTreeDocumentId(root)) : root;
     }
     Entry info(Uri doc) throws IOException {
+        if(!DocumentsContract.isTreeUri(doc) && !DocumentsContract.isDocumentUri(context,doc))return mediaInfo(doc);
         try (Cursor c = resolver.query(doc,COLUMNS,null,null,null)) {
             if (c == null || !c.moveToFirst()) throw new FileNotFoundException("系统文件已不可用");
             return new Entry(doc,c);
+        }
+    }
+    // Photo Picker URIs expose OpenableColumns, not SAF document IDs or child paths.
+    Entry mediaInfo(Uri uri) throws IOException {
+        String mime=resolver.getType(uri);
+        if(mime==null)throw new IOException("无法读取资源类型");
+        try(Cursor c=resolver.query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
+            if(c==null || !c.moveToFirst())throw new FileNotFoundException("图片已不可用");
+            String name=c.getString(0);
+            if(!safeName(name))throw new IOException("无法读取图片名称");
+            return new Entry(uri,name,mime,c.isNull(1)?-1:c.getLong(1));
         }
     }
     private List<Entry> children(Uri tree, String parent) throws IOException {

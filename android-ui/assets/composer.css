@@ -25,12 +25,16 @@
 }
 .compose-row .compose-post:disabled { opacity: 1; color: #627a9f; background: #e4ecf8; }
 .compose-preview {
-  display: flex; align-items: center; gap: 9px; width: fit-content; max-width: 100%;
-  padding: 3px 4px; margin: 2px 0 5px 4px; background: #edf2f9; border-radius: 9px;
-  font-size: 12px;
+  display: flex; gap: 6px; min-width: 0; margin: 0; padding: 1px 0 5px; border: 0;
+  overflow-x: auto;
 }
-.compose-preview img { display: block; width: 48px; height: 42px; object-fit: contain; border-radius: 5px; background: white; }
-.compose-preview button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; }
+.compose-attachment {
+  display: flex; align-items: center; flex: none; gap: 5px; padding-left: 4px;
+  background: #edf2f9; border-radius: 8px; font-size: 12px;
+}
+.compose-attachment img { display: block; width: 42px; height: 38px; object-fit: contain; border-radius: 5px; background: white; }
+.compose-attachment span { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose-attachment button { display: grid; place-items: center; width: 40px; height: 42px; border-radius: 8px; }
 .compose-path {
   display: flex; align-items: center; gap: 4px; min-height: 30px; margin: 0 0 2px 4px;
   padding: 2px 5px; border-radius: 6px; color: #516d93; font-size: 12px;

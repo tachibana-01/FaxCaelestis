@@ -55,6 +55,17 @@ final class PlatformSocket implements Closeable {
                     write(out,response.put("interfaces",links));
                     return;
                 }
+                if ("clipboardPng".equals(op)) {
+                    String name=q.getString("name");
+                    if(!name.matches("clip-photo-[A-Za-z0-9-]+\\.fcdata"))throw new IOException("无效的临时图片");
+                    File dir=new File(context.getFilesDir(),"profile/temporary-content").getCanonicalFile();
+                    File source=new File(dir,name);
+                    if(!source.equals(source.getCanonicalFile()) || !source.isFile())throw new IOException("临时图片已失效");
+                    ByteArrayOutputStream png=ClipboardImages.png(context.getContentResolver(),Uri.fromFile(source));
+                    write(out,response.put("size",png.size()));
+                    png.writeTo(out);
+                    return;
+                }
                 Uri uri=Uri.parse(q.getString("uri"));
                 Documents.Entry entry=docs.resolve(uri,q.optJSONArray("path"));
                 switch(op) {

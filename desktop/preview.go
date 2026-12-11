@@ -28,6 +28,10 @@ import (
 
 var errPreviewBusy = errors.New("其他图片正在生成预览，请稍后重试")
 
+// Older clients accept PNG for clipboard image content, regardless of the
+// encoding preserved in an Android gallery registration.
+var platformClipboardPNG func(context.Context, string) ([]byte, error)
+
 type previewResult struct {
 	SourcePath string `json:"sourcePath,omitempty"`
 	Kind       string `json:"kind"`
@@ -118,7 +122,7 @@ func (a *App) content(ctx context.Context, path string, thumbnail, original bool
 		case <-time.After(1500 * time.Millisecond):
 			return empty, errPreviewBusy
 		}
-		result, err = originalFile(f, kt)
+		result, err = originalFile(op, f, kt)
 	} else {
 		result, err = a.previewFile(op, pos, f, path, thumbnail, send == nil)
 	}
@@ -177,18 +181,32 @@ func writeAuthorizedJSON(ctx context.Context, w http.ResponseWriter, value any) 
 	return nil
 }
 
-func originalFile(f *os.File, kt string) (previewResult, error) {
+func originalFile(ctx context.Context, f *os.File, kt string) (previewResult, error) {
 	var none previewResult
-	limit := int64(4 << 20)
-	if kt == "image" {
-		limit = 16 << 20
+	if kt == "text" {
+		data, err := readLimited(f, 4<<20)
+		if err != nil {
+			return none, err
+		}
+		return previewResult{Kind: "text", Text: string(data)}, nil
 	}
-	data, err := readLimited(f, limit)
+	var signature [8]byte
+	_, err := f.ReadAt(signature[:], 0)
 	if err != nil {
 		return none, err
 	}
-	if kt == "text" {
-		return previewResult{Kind: "text", Text: string(data)}, nil
+	var data []byte
+	if string(signature[:]) == "\x89PNG\r\n\x1a\n" {
+		data, err = readLimited(f, 16<<20)
+	} else {
+		name := filepath.Base(f.Name())
+		if platformClipboardPNG == nil || !strings.HasPrefix(name, "clip-photo-") || !strings.HasSuffix(name, ".fcdata") {
+			return none, errors.New("此图片无法复制到剪贴板，可获取原文件")
+		}
+		data, err = platformClipboardPNG(ctx, name)
+	}
+	if err != nil {
+		return none, err
 	}
 	return previewResult{Kind: "image", Data: "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)}, nil
 }

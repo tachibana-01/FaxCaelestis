@@ -211,6 +211,8 @@ func (a *App) Call(ctx context.Context, op string, raw json.RawMessage) (any, er
 		return nil, a.remove(q.IDs)
 	case "temp":
 		return a.addTemporary(q)
+	case "tempPhoto":
+		return a.registerStagedPhoto(q.Name, q.Data)
 	case "setPolicy":
 		if q.Password != nil {
 			if err := a.policy.SetPassword(*q.Password); err != nil {

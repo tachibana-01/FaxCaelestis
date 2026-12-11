@@ -388,6 +388,39 @@ func (a *App) clearTemporary() error {
 	}
 	return nil
 }
+
+// The Android picker has already streamed the selected original into this private
+// spool. Adopt that file so downloads preserve its encoding and metadata.
+func (a *App) registerStagedPhoto(name, spoolName string) (any, error) {
+	if !catalog.ValidName(spoolName) || !strings.HasPrefix(spoolName, "clip-photo-") || !strings.HasSuffix(spoolName, ".fcdata") {
+		return nil, fs.ErrInvalid
+	}
+	path := filepath.Join(a.tempDir, spoolName)
+	a.areaMu.Lock()
+	defer a.areaMu.Unlock()
+	st, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > 16<<20 {
+		return nil, errors.New("临时图片须为非空文件且不超过 16 MiB，可使用「选择图片」登记原图")
+	}
+	for _, row := range a.temps.Registrations() {
+		if row.Path == path {
+			return map[string]string{"id": row.Name, "name": row.Name}, nil
+		}
+	}
+	alias, err := a.uniqueName(name)
+	if err != nil {
+		return nil, err
+	}
+	if err = a.temps.Register(alias, path); err != nil {
+		return nil, err
+	}
+	a.tempNames[alias] = "image"
+	return map[string]string{"id": alias, "name": alias}, nil
+}
+
 func (a *App) addTemporary(q arguments) (any, error) {
 	var data []byte
 	n := q.Name

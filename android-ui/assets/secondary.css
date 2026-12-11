@@ -36,8 +36,7 @@
   box-sizing: border-box;
   font: inherit;
 }
-.sec-pref + .sec-pref, .sec-rule + .sec-rule, .sec-job + .sec-job, .sec-attribute + .sec-attribute,
-.sec-note + .sec-pref { border-top: 1px solid #eef1f5; }
+.sec-pref + .sec-pref, .sec-rule + .sec-rule, .sec-job + .sec-job, .sec-attribute + .sec-attribute { border-top: 1px solid #eef1f5; }
 .sec-rule { min-height: 65px; }
 .sec-pref, .sec-attribute { min-height: 51px; }
 .sec-pref > span, .sec-attribute > span { font-size: 14px; }

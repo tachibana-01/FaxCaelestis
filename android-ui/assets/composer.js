@@ -1,8 +1,9 @@
 'use strict';
 
 window.MobileComposer = (() => {
-  let bar, field, photo, preview, pick, post, attachment, destination, add;
-  let route, picture, lastPublished, publishing = false, picking = false;
+  let bar, field, preview, pick, post, destination, add;
+  let route, lastPublished, publishing = false, picking = false;
+  const pictures = new Map();
   const visible = () => !!bar && !bar.hidden;
   const acceptsPaste = () => visible() && document.activeElement === field && !publishing && !picking;
   const errorText = error => error?.message || String(error);
@@ -16,25 +17,49 @@ window.MobileComposer = (() => {
     const busy = publishing || picking;
     pick.disabled = busy;
     add.disabled = busy;
-    attachment.disabled = busy;
-    post.disabled = busy || (!field.value.trim() && !picture);
-    post.textContent = publishing ? '发布中' : '发布';
-    pick.setAttribute('aria-label', picture ? '更换待发布图片' : '选择待发布图片');
+    preview.disabled = busy;
+    const count = pictures.size + (field.value.trim() ? 1 : 0);
+    post.disabled = busy || count === 0;
+    post.textContent = publishing ? '发布中' : count > 1 ? '发布 (' + count + ')' : '发布';
     bar.setAttribute('aria-busy', String(busy));
   }
-  function setPicture(value){
-    if (picture?.url) URL.revokeObjectURL(picture.url);
-    picture = value;
-    if (value) photo.src = value.url || value.data;
-    else photo.removeAttribute('src');
-    preview.hidden = !value;
+  function removePicture(value){
+    if (value.url) URL.revokeObjectURL(value.url);
+    pictures.get(value).remove();
+    pictures.delete(value);
+    preview.hidden = !pictures.size;
+    updateButtons();
+  }
+  function appendPicture(value){
+    const name = value.name || '粘贴的图片';
+    const chip = document.createElement('div');
+    chip.className = 'compose-attachment';
+    chip.innerHTML = UI.icon('image') + '<span></span><button type="button">' + UI.icon('close',16) + '</button>';
+    const source = value.thumbnail || value.url || value.data;
+    if (source) {
+      const image = new Image();
+      image.alt = '';
+      image.src = source;
+      chip.firstElementChild.replaceWith(image);
+    }
+    chip.querySelector('span').textContent = name;
+    const remove = chip.querySelector('button');
+    remove.setAttribute('aria-label','移除待发布图片 ' + name);
+    remove.onclick = () => {
+      if (publishing || picking) return;
+      removePicture(value);
+      if (value.token) UI.run(() => UI.call('discardPhoto',{token:value.token}));
+    };
+    pictures.set(value,chip);
+    preview.appendChild(chip);
+    preview.hidden = false;
     updateButtons();
   }
   function stageImage(value){
     if (value?.kind !== 'image' || typeof value.data !== 'string' || !value.data.startsWith('data:image/png;base64,')) {
       throw Error('没有可添加的图片');
     }
-    setPicture(value);
+    appendPicture(value);
   }
   function acceptImage(value){
     if (!acceptsPaste()) return false;
@@ -51,6 +76,11 @@ window.MobileComposer = (() => {
     picking = true;
     updateButtons();
     try {
+      if (kind === 'pickPhotos') {
+        const chosen = await UI.call('pickPhotos',{usage:'draft'});
+        for (const image of chosen) appendPicture(image);
+        return;
+      }
       const result = await UI.call(kind, {});
       if (!result) return;
       if (result.kind === 'image') stageImage(result);
@@ -75,7 +105,7 @@ window.MobileComposer = (() => {
 
   async function publish(){
     if (!visible() || publishing || picking || post.disabled) return;
-    const text = field.value, image = picture;
+    const text = field.value;
     let sent = 0;
     publishing = true;
     updateButtons();
@@ -88,17 +118,18 @@ window.MobileComposer = (() => {
         if (field.value === text) field.value = '';
         else if (field.value.startsWith(text)) field.value = field.value.slice(text.length);
       }
-      if (image) {
-        const content = image.file ? {kind:'image', data:await pngData(image.file)} : image;
-        const result = await UI.call('temp', content);
+      for (const image of pictures.keys()) {
+        const result = image.token
+          ? await UI.call('publishPhoto', {token:image.token})
+          : await UI.call('temp', {kind:'image', data:image.file ? await pngData(image.file) : image.data});
         lastPublished = result.id;
         sent++;
-        if (picture === image) setPicture(null);
-        if (!text.trim() && field.value === text) field.value = '';
+        removePicture(image);
       }
-      UI.toast(sent === 2 ? '已发布文字和图片' : '已发布到本机临时资源');
+      if (!text.trim() && field.value === text) field.value = '';
+      UI.toast(sent > 1 ? '已发布 ' + sent + ' 项临时资源' : '已发布到本机临时资源');
     } catch (error) {
-      UI.toast((sent ? '文字已发布，图片仍在草稿中。' : '') + errorText(error));
+      UI.toast((sent ? '已发布 ' + sent + ' 项，其余保留在草稿中。' : '') + errorText(error));
     } finally {
       publishing = false;
       resizeText();
@@ -112,8 +143,7 @@ window.MobileComposer = (() => {
     bar.setAttribute('aria-label','发布本机临时资源');
     bar.innerHTML =
       '<button type="button" class="compose-path" hidden>发布到本机开放区 / 临时资源 ' + UI.icon('chevron',14) + '</button>' +
-      '<div class="compose-preview" hidden><img alt="待发布图片"><span>待发布图片</span>' +
-        '<button type="button" aria-label="移除待发布图片">' + UI.icon('close',16) + '</button></div>' +
+      '<fieldset class="compose-preview" aria-label="待发布图片" hidden></fieldset>' +
       '<div class="compose-row"><button type="button" class="compose-add" aria-label="更多添加方式">' + UI.icon('plus',22) + '</button>' +
         '<textarea rows="1" aria-label="待发布文字" placeholder="输入或粘贴文字" enterkeyhint="enter"></textarea>' +
         '<button type="button" class="compose-pick" aria-label="选择待发布图片">' + UI.icon('image',21) + '</button>' +
@@ -123,13 +153,10 @@ window.MobileComposer = (() => {
     pick = bar.querySelector('.compose-pick');
     post = bar.querySelector('.compose-post');
     preview = bar.querySelector('.compose-preview');
-    photo = preview.querySelector('img');
-    attachment = preview.querySelector('button');
     destination = bar.querySelector('.compose-path');
     destination.onclick = () => UI.go(rootRoute());
     add.onclick = () => MobileRA.addMenu({pasteDraft:paste});
-    pick.onclick = () => readDraft('pickImage');
-    attachment.onclick = () => setPicture(null);
+    pick.onclick = () => readDraft('pickPhotos');
     post.onpointerdown = event => { if (document.activeElement === field) event.preventDefault(); };
     post.onclick = publish;
     field.oninput = () => { resizeText(); updateButtons(); };
@@ -143,7 +170,7 @@ window.MobileComposer = (() => {
         event.preventDefault();
         if (file.size > 16*1024*1024) { UI.toast('临时图片上限为 16 MiB'); return; }
         // Retain the clipboard blob and encode only when the user publishes it.
-        setPicture({file, url:URL.createObjectURL(file)});
+        appendPicture({file, url:URL.createObjectURL(file)});
       } else if (!transfer || imageItem || !Array.from(transfer.types).includes('text/plain')) {
         // Android can resolve image URIs and normalize other supported formats to PNG.
         event.preventDefault();
