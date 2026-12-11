@@ -3,11 +3,19 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using OleDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
+
+[ComVisible(true), Guid("00000121-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IDropSource {
+    [PreserveSig] int QueryContinueDrag([MarshalAs(UnmanagedType.Bool)] bool escape, uint keys);
+    [PreserveSig] int GiveFeedback(uint effect);
+}
 
 internal static class NativeClipboard {
     const uint UnicodeText = 13, FileDrop = 15, DibV5 = 17;
@@ -33,6 +41,73 @@ internal static class NativeClipboard {
     [DllImport("kernel32")] static extern UIntPtr GlobalSize(IntPtr handle);
     [DllImport("shell32", CharSet=CharSet.Unicode)]
     static extern uint DragQueryFile(IntPtr drop, uint index, StringBuilder path, uint capacity);
+    [DllImport("shell32.dll")]
+    static extern int SHCreateDataObject(IntPtr folder, uint count, IntPtr items, IntPtr inner, ref Guid iid,
+        [MarshalAs(UnmanagedType.Interface)] out OleDataObject result);
+    [DllImport("shell32.dll")]
+    static extern int SHDoDragDrop(IntPtr window, OleDataObject data, IDropSource source, uint allowed, out uint effect);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr child, uint flags);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll", EntryPoint="LoadCursorW")] static extern IntPtr LoadCursor(IntPtr instance, IntPtr id);
+    [DllImport("user32.dll")] static extern IntPtr SetCursor(IntPtr cursor);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentProcessId();
+
+    internal static bool EscapeDown { get { return GetAsyncKeyState(0x1b) < 0; } }
+
+    internal static OleDataObject CreateShellDataObject() {
+        var iid = typeof(OleDataObject).GUID;
+        OleDataObject data;
+        Marshal.ThrowExceptionForHR(SHCreateDataObject(IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, ref iid, out data));
+        return data;
+    }
+
+    internal static void EnableDragDescription(OleDataObject data) {
+        // These are the Shell feedback flags used by Windows Forms for a layered drag image.
+        using (var flags = new Payload()) {
+            flags.Add(Register("IsShowingText"), sizeof(int), p => Marshal.WriteInt32(p, 1));
+            flags.Add(Register("UsingDefaultDragImage"), sizeof(int), p => Marshal.WriteInt32(p, 1));
+            flags.TransferTo(data);
+        }
+    }
+
+    internal static bool CursorInApp() {
+        IntPtr window = GetAncestor(WindowFromPoint(System.Windows.Forms.Control.MousePosition), 2); // GA_ROOT
+        uint process;
+        return window != IntPtr.Zero && GetWindowThreadProcessId(window, out process) != 0 && process == GetCurrentProcessId();
+    }
+
+    [ComVisible(true)]
+    sealed class CopyDropSource : IDropSource {
+        readonly Action released;
+        // Shared cursors from the current system scheme, including animated pointers.
+        readonly IntPtr arrow = LoadCursor(IntPtr.Zero, (IntPtr)32512); // IDC_ARROW
+        readonly IntPtr unavailable = LoadCursor(IntPtr.Zero, (IntPtr)32648); // IDC_NO
+        public CopyDropSource(Action released) { this.released = released; }
+        public int QueryContinueDrag(bool escape, uint keys) {
+            if (escape) return 0x00040101; // DRAGDROP_S_CANCEL
+            if ((keys & 1) != 0) return 0;
+            released();
+            return 0x00040100; // DRAGDROP_S_DROP
+        }
+        public int GiveFeedback(uint effect) {
+            IntPtr cursor = (effect & 1) != 0 ? arrow : unavailable;
+            if (cursor == IntPtr.Zero) return 0x00040102; // OLE fallback
+            SetCursor(cursor);
+            return 0; // S_OK prevents OLE from replacing the themed pointer.
+        }
+    }
+
+    internal static bool Drag(OleDataObject data, Action released = null) {
+        System.Windows.Forms.Application.OleRequired();
+        uint effect;
+        // Local files can use the Shell's own source. Virtual files still need our
+        // release callback to make their contents available only after the drop.
+        IDropSource source = released == null ? null : new CopyDropSource(released);
+        Marshal.ThrowExceptionForHR(SHDoDragDrop(IntPtr.Zero, data, source, 1, out effect)); // DROPEFFECT_COPY
+        return (effect & 1) != 0;
+    }
 
     static uint Register(string name) {
         uint format = RegisterClipboardFormat(name);
@@ -94,6 +169,31 @@ internal static class NativeClipboard {
                 }
                 return true;
             } finally { CloseClipboard(); }
+        }
+
+        internal bool Drag(ShellDragImage visual, int count) {
+            // Move our data handles into the Shell object. OLE may hand it off
+            // across processes, so it owns those handles after this call.
+            System.Windows.Forms.Application.OleRequired();
+            OleDataObject data = CreateShellDataObject();
+            try {
+                var raster = entries.Find(entry => entry.Format == DibV5);
+                visual.Attach(data, count, raster == null ? IntPtr.Zero : raster.Memory);
+                TransferTo(data);
+                return NativeClipboard.Drag(data);
+            } finally { Marshal.ReleaseComObject(data); }
+        }
+
+        internal void TransferTo(OleDataObject data) {
+            foreach (Entry entry in entries) {
+                var format = new FORMATETC {
+                    cfFormat = unchecked((short)entry.Format), dwAspect = DVASPECT.DVASPECT_CONTENT,
+                    lindex = -1, tymed = TYMED.TYMED_HGLOBAL
+                };
+                var medium = new STGMEDIUM { tymed = TYMED.TYMED_HGLOBAL, unionmember = entry.Memory };
+                data.SetData(ref format, ref medium, true);
+                entry.Memory = IntPtr.Zero;
+            }
         }
 
         public void Dispose() {

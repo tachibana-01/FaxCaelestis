@@ -1,4 +1,4 @@
-<p align="center"><img src="windows/ui/logo.svg" alt="FaxCaelestis logo" width="96"></p>
+<p align="center"><img src="windows/ui/logo-windows.png" alt="FaxCaelestis logo" width="96"></p>
 
 # FaxCaelestis
 
@@ -21,9 +21,13 @@ Windows uses the native File Explorer folder picker when you add a folder or cho
 
 You can share files, folders, and temporary text or images. Search across your own and accessible online Resource Areas by filename. The app supports batch downloads, transfer history, and resuming interrupted file downloads. Each device has a persistent identity and manages its own access policy, including password access, allowlists, and blocklists. A fresh install shares an empty area and uses FreePass until you change the policy.
 
-## Windows clipboard
+## Windows clipboard and drag and drop
 
 Select resources and press Ctrl+C or choose **Copy**. A single supported image can be pasted into another app. Paste files, folders, or a multi-item selection into File Explorer. For resources on another device, wait for FaxCaelestis to finish preparing the copy. Images that cannot be decoded can still be pasted as files.
+
+Drag a file, folder, or multi-item selection from a Resource Area to File Explorer, the desktop, or a compatible app. For an uncached remote resource, release the mouse once. The receiving app requests the original file through Windows OLE, and FaxCaelestis fetches and verifies it as needed. The native drag image uses available thumbnails or file icons and provides multi-selection feedback. Drag and drop uses copy semantics.
+
+Some third-party apps accept only local file paths and may reject remote virtual files. Use copy and paste or **Get** to download those resources directly.
 
 ## Android background sharing
 

@@ -15,6 +15,10 @@
       window.dispatchEvent(new CustomEvent('faxchanged', {detail: {op: data.op}}));
       return;
     }
+    if (data.type === 'dragStatus') {
+      window.dispatchEvent(new CustomEvent('faxdragstatus', {detail: data.message}));
+      return;
+    }
     if (data.type !== 'reply') return;
     const entry = waiting.get(data.id);
     if (!entry) return;

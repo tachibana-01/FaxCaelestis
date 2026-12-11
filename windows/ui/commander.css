@@ -647,6 +647,9 @@ input.pane-search {
   background: #fbfcfd;
   font-size: 11.5px;
 }
+.dragging-remote-copy .filepane.remote .pane-count::after {
+  content: ' · 拖放操作为复制';
+}
 .pane-foot button {
   display: inline-flex;
   align-items: center;

@@ -25,10 +25,12 @@ window.Commander = (() => {
     peerId = '';
   let dragging = null,
     restoring = null;
+  let preparedDrag = null;
   let initialPeerFocus = true;
   let locateVersion = 0;
   const dragType = 'application/x-fax-resources';
   const dragKey = 'fax.active-drag';
+  window.addEventListener('faxdragstatus', event => FX.toast(event.detail));
   const checksKey = 'fax.ui.item-checks';
   let showItemChecks = true;
   try {
@@ -304,7 +306,7 @@ window.Commander = (() => {
       '-' +
       h(item.id) +
       '" draggable="' +
-      (side === remote && !item.invalid) +
+      (!item.invalid && (side === remote || Boolean(window.FaxNative))) +
       '">' +
       '<td class="col-check"><input tabindex="-1" type="checkbox" aria-label="选择 ' +
       h(item.name) +
@@ -1052,6 +1054,20 @@ window.Commander = (() => {
     }
     if (dragging?.token === token) dragging = null;
   }
+  function dragNative(snapshot, token, visual) {
+    FX.run(FX.call('dragResources', { ...snapshot, token, ...visual }).then(result => {
+      if (result?.token) preparedDrag = { ...snapshot, token: result.token, until: Date.now() + 110000 };
+      else if (preparedDrag?.token === token) preparedDrag = null;
+      if (result?.ready) FX.toast('资源已就绪，请再拖一次');
+    }));
+  }
+  function rememberDrag(snapshot, native) {
+    dragging = {...snapshot, native, token: crypto.randomUUID(), session: FX.sessionId, expires: Date.now() + 120000};
+    try {
+      localStorage.setItem(dragKey, JSON.stringify(dragging));
+    } catch {}
+    return dragging.token;
+  }
   function verticalNeighbor(side, current, step) {
     const cards = node(side).querySelectorAll('tr[data-id]');
     const origin = cards[current].getBoundingClientRect();
@@ -1225,39 +1241,54 @@ window.Commander = (() => {
         contextMenu(side, r, el, e);
       }
     };
+    p.ondragstart = (e) => {
+      const row = e.target.closest('.commander-row');
+      const r = itemFor(row);
+      if (!r || r.invalid || !accessible(side)) {
+        e.preventDefault();
+        return;
+      }
+      if (!s.selection.has(r.id)) choose(side, r, false, false);
+      const snapshot = {peer: endpoint(side), ids: selected(side).filter(item => !item.invalid).map(item => item.id)};
+      const ready = preparedDrag?.peer === snapshot.peer && Date.now() < preparedDrag.until &&
+        preparedDrag.ids.length === snapshot.ids.length && preparedDrag.ids.every((id, i) => id === snapshot.ids[i]);
+      if (window.FaxNative) {
+        e.preventDefault();
+        // Reuse the thumbnail already displayed on the grabbed row. Drag feedback must never fetch content.
+        const thumbnail = row.querySelector('.kind.has-thumbnail img')?.currentSrc || '';
+        const visual = {
+          visualName: r.name,
+          visualDirectory: r.type === 'folder',
+          visualThumbnail: thumbnail.length <= 400 * 1024 && /^data:image\/(?:png|jpeg);base64,/i.test(thumbnail) ? thumbnail : '',
+        };
+        if (side === local) dragNative(snapshot, ready ? preparedDrag.token : null, visual);
+        else {
+          const token = rememberDrag(snapshot, true);
+          document.body.classList.add('dragging-remote-copy');
+          FX.run(FX.call('dragResources', {...snapshot, token, ...visual})
+            .finally(() => {
+              document.body.classList.remove('dragging-remote-copy');
+              setTimeout(() => releaseDrag(token), 500);
+            }));
+        }
+        return;
+      }
+      if (side !== remote) {
+        e.preventDefault();
+        return;
+      }
+      e.dataTransfer.setData(dragType, rememberDrag(snapshot, false));
+      e.dataTransfer.effectAllowed = 'copy';
+    };
+    p.ondragend = () => {
+      if (dragging && !dragging.native) {
+        const token = dragging.token;
+        setTimeout(() => releaseDrag(token), 500);
+      }
+      node(local)?.classList.remove('drop-active');
+    };
     if (side === remote) {
       if (peer()) Preferences.bindGate(peer());
-      p.ondragstart = (e) => {
-        const r = itemFor(e.target.closest('.commander-row'));
-        if (!r || r.invalid || !accessible(remote)) {
-          e.preventDefault();
-          return;
-        }
-        if (!s.selection.has(r.id)) choose(remote, r, false, false);
-        dragging = {
-          token: crypto.randomUUID(),
-          session: FX.sessionId,
-          expires: Date.now() + 120000,
-          peer: peerId,
-          ids: selected(remote)
-            .filter((item) => !item.invalid)
-            .map((item) => item.id),
-        };
-        // The drop payload cannot supply an arbitrary peer or file. The two
-        // WebViews look up one active gesture recorded by this app session.
-        try {
-          localStorage.setItem(dragKey, JSON.stringify(dragging));
-        } catch {}
-        e.dataTransfer.setData(dragType, dragging.token);
-        e.dataTransfer.effectAllowed = 'copy';
-      };
-      p.ondragend = () => {
-        if (dragging) {
-          const token = dragging.token;
-          setTimeout(() => releaseDrag(token), 500);
-        }
-        node(local)?.classList.remove('drop-active');
-      };
     } else {
       p.ondragover = (e) => {
         if (e.dataTransfer.types.includes(dragType) || e.dataTransfer.types.includes('Files')) {
@@ -1283,7 +1314,11 @@ window.Commander = (() => {
         }
         const files = Array.from(e.dataTransfer.files);
         if (files.length && window.FaxNative?.registerDropped) {
-          FX.run(window.FaxNative.registerDropped(files).then(async () => {
+          FX.run(window.FaxNative.registerDropped(files).then(async (result) => {
+            if (result?.nativeDrag) {
+              if (result.nativeDrag.peer !== local) acquireSnapshot(result.nativeDrag);
+              return;
+            }
             await LiveRA.reload(local,'',true);
             FX.toast('已登记拖入的资源');
           }).catch(() => FX.toast('未能登记拖入的项目，请通过添加菜单选择原件')));

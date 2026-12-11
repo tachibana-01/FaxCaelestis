@@ -16,9 +16,9 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyTitle("FaxCaelestis")]
 [assembly: System.Reflection.AssemblyProduct("FaxCaelestis")]
-[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.4.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.4.0")]
+[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.5.0")]
 [assembly: System.Reflection.AssemblyDescription("Windows 资源交换")]
 
 internal static class Program {
@@ -374,6 +374,15 @@ internal sealed class DeviceWindow : Form {
         return fields.TryGetValue(key,out value) ? value as string : null;
     }
 
+    void DragStatus(string message) {
+        try {
+            BeginInvoke((Action)delegate {
+                if (!IsDisposed && !Disposing && !main.quitting && view.CoreWebView2 != null)
+                    view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new {type="dragStatus", message}));
+            });
+        } catch (InvalidOperationException) { /* The source window has closed. */ }
+    }
+
     async Task<object> Dispatch(string op, Dictionary<string,object> args) {
         switch (op) {
             case "clipboardCopy":
@@ -381,6 +390,17 @@ internal sealed class DeviceWindow : Form {
                 args.TryGetValue("ids", out ids);
                 return await clipboard.Copy(Field(args,"peer"), ids, args.TryGetValue("asContent",out content) && Object.Equals(content,true));
             case "clipboardReference": return clipboard.ReadReference();
+            case "dragResources":
+                if (smoke) return null;
+                object dragIds, dragDirectory;
+                args.TryGetValue("ids", out dragIds);
+                // Start the OLE modal loop after leaving the WebView callback.
+                await Task.Yield();
+                var visual = new ShellDragImage(Handle, Field(args,"visualName"),
+                    args.TryGetValue("visualDirectory", out dragDirectory) && Object.Equals(dragDirectory, true),
+                    Field(args,"visualThumbnail"));
+                return await clipboard.Drag(Field(args,"peer"), dragIds, Field(args,"token"), visual,
+                    () => IsDisposed || Disposing || main.quitting, DragStatus);
             case "clipboardPrepare": case "clipboardCancel":
                 throw new ArgumentException("请选择要复制的资源。");
             case "settings": return main.preferences;
@@ -495,11 +515,19 @@ internal sealed class DeviceWindow : Form {
                     return file != null ? file.Path : info != null ? info.FullName : null;
                 }).ToArray();
                 if (paths.Length==0 || paths.Any(String.IsNullOrEmpty)) throw new IOException("请用添加按钮选择本机文件。");
-                args = new Dictionary<string,object> { {"paths",paths} };
-                op = "register";
+                var selection = clipboard.DraggedSelection(paths);
+                if (selection != null) {
+                    value = new { nativeDrag = selection };
+                    op = null;
+                } else {
+                    args = new Dictionary<string,object> { {"paths",paths} };
+                    op = "register";
+                }
             }
-            if (Changes.Contains(op)) changedOp = op;
-            value = await Dispatch(op,(Dictionary<string,object>)args);
+            if (op != null) {
+                if (Changes.Contains(op)) changedOp = op;
+                value = await Dispatch(op,(Dictionary<string,object>)args);
+            }
         } catch (Exception ex) { error = ex.Message; }
         // A batch may have saved earlier entries before a later one failed.
         if (changedOp != null && !main.quitting) Broadcast(changedOp);

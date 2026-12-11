@@ -41,11 +41,11 @@ $arguments = @(
     "/reference:$(Join-Path $target 'Microsoft.Web.WebView2.Core.dll')",
     "/reference:$(Join-Path $target 'Microsoft.Web.WebView2.WinForms.dll')",
     "/win32manifest:$(Join-Path $PSScriptRoot 'app.manifest')",
+    "/win32icon:$(Join-Path $PSScriptRoot 'ui/icon-windows.ico')",
     "/resource:$(Join-Path $PSScriptRoot 'NativeBridge.js'),FaxCaelestis.NativeBridge.js",
     "/out:$(Join-Path $target 'FaxCaelestis.exe')"
 )
-if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'ui/icon.ico')) { $arguments += "/win32icon:$(Join-Path $PSScriptRoot 'ui/icon.ico')" }
-& $compiler @arguments (Join-Path $PSScriptRoot 'Host.cs') (Join-Path $PSScriptRoot 'ProductEngine.cs') (Join-Path $PSScriptRoot 'ProductSettings.cs') (Join-Path $PSScriptRoot 'WindowPlacement.cs') (Join-Path $PSScriptRoot 'ResourceThumbnail.cs') (Join-Path $PSScriptRoot 'ShellFolderPicker.cs') (Join-Path $PSScriptRoot 'NativeClipboard.cs') (Join-Path $PSScriptRoot 'ClipboardCoordinator.cs')
+& $compiler @arguments (Join-Path $PSScriptRoot 'Host.cs') (Join-Path $PSScriptRoot 'ProductEngine.cs') (Join-Path $PSScriptRoot 'ProductSettings.cs') (Join-Path $PSScriptRoot 'WindowPlacement.cs') (Join-Path $PSScriptRoot 'ResourceThumbnail.cs') (Join-Path $PSScriptRoot 'ShellFolderPicker.cs') (Join-Path $PSScriptRoot 'NativeClipboard.cs') (Join-Path $PSScriptRoot 'ClipboardCoordinator.cs') (Join-Path $PSScriptRoot 'VirtualFileDrop.cs') (Join-Path $PSScriptRoot 'ShellDragImage.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Desktop host compilation failed.' }
 $ui = Join-Path $PSScriptRoot 'ui'
 $go = Join-Path $project '.work/toolchain/go/bin/go.exe'
@@ -61,7 +61,7 @@ try {
 Copy-Item -LiteralPath (Join-Path $goRoot 'LICENSE') -Destination (Join-Path $target 'Go-LICENSE.txt') -Force
 Copy-Item -LiteralPath (Join-Path $sysDir 'LICENSE') -Destination (Join-Path $target 'Go-sys-LICENSE.txt') -Force
 $html = Get-Content -Raw -LiteralPath (Join-Path $ui 'index.html')
-$assets = @('index.html','icon.ico') + @([regex]::Matches($html,'(?:src|href)="([a-zA-Z0-9_.-]+)"') | ForEach-Object {$_.Groups[1].Value}) | Sort-Object -Unique
+$assets = @('index.html','icon-windows.ico') + @([regex]::Matches($html,'(?:src|href)="([a-zA-Z0-9_.-]+)"') | ForEach-Object {$_.Groups[1].Value}) | Sort-Object -Unique
 if ($assets -contains 'fixtures.js' -or $assets -contains 'shared.js') {throw 'The release entry still loads simulation data.'}
 $deployed = (New-Item -ItemType Directory -Force (Join-Path $target 'ui')).FullName
 foreach ($asset in $assets) {

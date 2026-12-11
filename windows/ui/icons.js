@@ -53,7 +53,7 @@
   };
   window.FxIcon = (name, size = 18) => {
     if (name === 'brand') {
-      return `<img class="ico" alt="" src="logo.svg" width="${Number(size)}" height="${Number(size)}" draggable="false" />`;
+      return `<img class="ico" alt="" src="logo-windows.png" width="${Number(size)}" height="${Number(size)}" draggable="false" />`;
     }
     return '<svg class="ico" aria-hidden="true" width="' +
     Number(size) +
