@@ -8,6 +8,7 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.json.*;
 
@@ -16,11 +17,12 @@ final class PlatformSocket implements Closeable {
     final String name="fax-"+UUID.randomUUID();
     private final Context context;
     private final Documents docs;
+    private final Consumer<Boolean> lanState;
     private final LocalServerSocket server;
     private final ThreadPoolExecutor workers=new ThreadPoolExecutor(0,24,15,TimeUnit.SECONDS,new SynchronousQueue<>());
     private final Set<LocalSocket> clients=ConcurrentHashMap.newKeySet();
-    PlatformSocket(Context context) throws IOException {
-        this.context=context; docs=new Documents(context); server=new LocalServerSocket(name);
+    PlatformSocket(Context context, Consumer<Boolean> lanState) throws IOException {
+        this.context=context; this.lanState=lanState; docs=new Documents(context); server=new LocalServerSocket(name);
         new Thread(()-> {
             while (!workers.isShutdown()) try {
                 LocalSocket socket=server.accept();
@@ -47,7 +49,12 @@ final class PlatformSocket implements Closeable {
                 }
                 JSONObject q=new JSONObject(line.toString("UTF-8"));String op=q.getString("op");
                 JSONObject response=new JSONObject();
-                if ("interfaces".equals(op)) {write(out,response.put("interfaces",interfaces()));return;}
+                if ("interfaces".equals(op)) {
+                    JSONArray links=interfaces();
+                    lanState.accept(links.length()>0);
+                    write(out,response.put("interfaces",links));
+                    return;
+                }
                 Uri uri=Uri.parse(q.getString("uri"));
                 Documents.Entry entry=docs.resolve(uri,q.optJSONArray("path"));
                 switch(op) {

@@ -381,8 +381,14 @@ func (s *Session) Info(ctx context.Context) (info exchange.Info, err error) {
 // Pull resumes a verified prefix across routes using the trusted peer's stable
 // fingerprint. maxBytes applies to the entire file, including any saved prefix.
 func (s *Session) Pull(ctx context.Context, path, dest string, maxBytes int64, progress func(int64, int64)) error {
+	return s.PullWithCandidate(ctx, path, dest, maxBytes, "", progress)
+}
+
+// PullWithCandidate revalidates a possible local copy against this same
+// authenticated source. A missing or stale copy uses the usual transfer.
+func (s *Session) PullWithCandidate(ctx context.Context, path, dest string, maxBytes int64, candidate string, progress func(int64, int64)) error {
 	return s.run(ctx, func(live context.Context, c *exchange.Client) error {
-		return c.PullLimit(live, path, dest, maxBytes, progress)
+		return c.PullWithCandidate(live, path, dest, maxBytes, candidate, progress)
 	})
 }
 

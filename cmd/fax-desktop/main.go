@@ -41,7 +41,7 @@ func serve(input io.Reader, output io.Writer, dir, name string) error {
 		return err
 	}
 	defer app.Close()
-	queue, err := desktop.NewTransfers(ctx, dir, app.Session)
+	queue, err := app.NewTransfers(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -56,8 +56,8 @@ func serve(input io.Reader, output io.Writer, dir, name string) error {
 		}
 	}
 	var active sync.WaitGroup
-	var searchMu sync.Mutex
-	searches := make(map[string]context.CancelFunc)
+	var requestMu sync.Mutex
+	interruptible := make(map[string]context.CancelFunc)
 	slots := make(chan struct{}, 40)
 	reader := bufio.NewScanner(input)
 	reader.Buffer(make([]byte, 16384), 40<<20)
@@ -67,22 +67,28 @@ func serve(input io.Reader, output io.Writer, dir, name string) error {
 			send(reply{Error: "无效的本机请求"})
 			continue
 		}
-		// Register and cancel in pipe order. A fast edit/close can otherwise
-		// overtake the goroutine that was about to start an earlier search.
-		var searchID string
-		if req.Op == "search" || req.Op == "cancelSearch" {
-			var args struct{ SearchID string }
-			if json.Unmarshal(req.Args, &args) != nil || args.SearchID == "" || len(args.SearchID) > 192 {
-				send(reply{ID: req.ID, Error: "搜索请求标识无效"})
+		// Register and cancel in pipe order, even if the earlier operation
+		// hasn't yet started running on its worker.
+		var key string
+		switch req.Op {
+		case "search", "cancelSearch", "clipboardPrepare", "clipboardCancel":
+			var args struct{ SearchID, RequestID string }
+			err := json.Unmarshal(req.Args, &args)
+			id, prefix := args.SearchID, "search/"
+			if req.Op == "clipboardPrepare" || req.Op == "clipboardCancel" {
+				id, prefix = args.RequestID, "clipboard/"
+			}
+			if err != nil || id == "" || len(id) > 192 {
+				send(reply{ID: req.ID, Error: "请求标识无效"})
 				continue
 			}
-			searchID = args.SearchID
-			if req.Op == "cancelSearch" {
-				searchMu.Lock()
-				if stop := searches[searchID]; stop != nil {
+			key = prefix + id
+			if req.Op == "cancelSearch" || req.Op == "clipboardCancel" {
+				requestMu.Lock()
+				if stop := interruptible[key]; stop != nil {
 					stop()
 				}
-				searchMu.Unlock()
+				requestMu.Unlock()
 				send(reply{ID: req.ID})
 				continue
 			}
@@ -93,29 +99,37 @@ func serve(input io.Reader, output io.Writer, dir, name string) error {
 			send(reply{ID: req.ID, Error: "请求过多，请稍后重试"})
 			continue
 		}
-		call, done := context.WithTimeout(ctx, 90*time.Second)
-		if searchID != "" {
-			searchMu.Lock()
-			if searches[searchID] != nil {
-				searchMu.Unlock()
+		var call context.Context
+		var done context.CancelFunc
+		if req.Op == "clipboardPrepare" {
+			// Copying a large original is a transfer. A newer copy, window
+			// cancellation or host shutdown may interrupt it.
+			call, done = context.WithCancel(ctx)
+		} else {
+			call, done = context.WithTimeout(ctx, 90*time.Second)
+		}
+		if key != "" {
+			requestMu.Lock()
+			if interruptible[key] != nil {
+				requestMu.Unlock()
 				done()
 				<-slots
-				send(reply{ID: req.ID, Error: "此搜索已在进行"})
+				send(reply{ID: req.ID, Error: "此请求已在进行"})
 				continue
 			}
-			searches[searchID] = done
-			searchMu.Unlock()
+			interruptible[key] = done
+			requestMu.Unlock()
 		}
 		active.Add(1)
 		go func() {
 			defer active.Done()
 			defer func() { <-slots }()
 			defer done()
-			if searchID != "" {
+			if key != "" {
 				defer func() {
-					searchMu.Lock()
-					delete(searches, searchID)
-					searchMu.Unlock()
+					requestMu.Lock()
+					delete(interruptible, key)
+					requestMu.Unlock()
 				}()
 			}
 			var value any

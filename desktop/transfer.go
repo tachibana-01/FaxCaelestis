@@ -70,21 +70,32 @@ type transferRun struct {
 }
 
 type Transfers struct {
-	mu       sync.Mutex
-	wake     *sync.Cond
-	ctx      context.Context
-	stop     context.CancelFunc
-	group    sync.WaitGroup
-	dir      string
-	resolve  func(string) (*session.Session, error)
-	tasks    []*Task
-	running  map[string]*transferRun
-	storeErr error
+	mu        sync.Mutex
+	wake      *sync.Cond
+	ctx       context.Context
+	stop      context.CancelFunc
+	group     sync.WaitGroup
+	dir       string
+	resolve   func(string) (*session.Session, error)
+	candidate func(peer, path string) string
+	tasks     []*Task
+	running   map[string]*transferRun
+	storeErr  error
 }
 
 const maxCompletedTasks = 200
 
 func NewTransfers(ctx context.Context, dir string, resolve func(string) (*session.Session, error)) (*Transfers, error) {
+	return newTransfers(ctx, dir, resolve, nil)
+}
+
+// NewTransfers binds this profile's queue to its authenticated sessions and
+// its most recently materialized clipboard files.
+func (a *App) NewTransfers(ctx context.Context, dir string) (*Transfers, error) {
+	return newTransfers(ctx, dir, a.Session, a.clipboardCandidate)
+}
+
+func newTransfers(ctx context.Context, dir string, resolve func(string) (*session.Session, error), candidate func(string, string) string) (*Transfers, error) {
 	if ctx == nil || !filepath.IsAbs(dir) {
 		return nil, fs.ErrInvalid
 	}
@@ -117,7 +128,7 @@ func NewTransfers(ctx context.Context, dir string, resolve func(string) (*sessio
 		}
 	}
 	live, stop := context.WithCancel(ctx)
-	q := &Transfers{ctx: live, stop: stop, dir: filepath.Clean(dir), resolve: resolve, tasks: tasks, running: make(map[string]*transferRun)}
+	q := &Transfers{ctx: live, stop: stop, dir: filepath.Clean(dir), resolve: resolve, candidate: candidate, tasks: tasks, running: make(map[string]*transferRun)}
 	q.wake = sync.NewCond(&q.mu)
 	context.AfterFunc(live, func() { q.mu.Lock(); q.wake.Broadcast(); q.mu.Unlock() })
 	for range 3 {

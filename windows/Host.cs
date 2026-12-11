@@ -16,9 +16,9 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyTitle("FaxCaelestis")]
 [assembly: System.Reflection.AssemblyProduct("FaxCaelestis")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.4.0")]
 [assembly: System.Reflection.AssemblyDescription("Windows 资源交换")]
 
 internal static class Program {
@@ -66,6 +66,7 @@ internal sealed class DeviceWindow : Form {
     readonly NotifyIcon tray;
     readonly JavaScriptSerializer json = ProductEngine.Serializer();
     readonly ProductEngine engine;
+    readonly ClipboardCoordinator clipboard;
     static readonly System.Threading.SemaphoreSlim shellPreviews = new System.Threading.SemaphoreSlim(2);
     ProductSettings preferences;
     readonly Timer deadline = new Timer();
@@ -96,6 +97,7 @@ internal sealed class DeviceWindow : Form {
         engine = service;
         if (parent == null) preferences = ProductSettings.Read(profile);
         main = parent ?? this;
+        clipboard = parent == null ? new ClipboardCoordinator(service, profile, () => Handle, () => quitting || IsDisposed) : parent.clipboard;
         peer = requestedPeer;
         session = parent == null ? Guid.NewGuid().ToString("N") : parent.session;
         mode = parent != null || args.Contains("--work") ? "work" : args.Contains("--strip") ? "strip" : "rail";
@@ -118,6 +120,7 @@ internal sealed class DeviceWindow : Form {
         view.DefaultBackgroundColor = Color.FromArgb(248, 249, 250);
         Controls.Add(view);
         Shown += Initialize;
+        if (parent == null && !smoke) Shown += delegate { clipboard.SweepOldBatches(); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) {
             RememberPlacement();
             if (peer == null && !smoke && !quitting && main.preferences.background && e.CloseReason == CloseReason.UserClosing) {
@@ -312,11 +315,10 @@ internal sealed class DeviceWindow : Form {
             core.WindowCloseRequested += delegate { Close(); };
             core.DownloadStarting += delegate(object s, CoreWebView2DownloadStartingEventArgs a) { a.Cancel = true; };
             core.PermissionRequested += delegate(object s, CoreWebView2PermissionRequestedEventArgs a) {
-                // A deliberate paste may read once. Never remember permission
-                // in the browser profile or expose the clipboard to idle code.
+                // Normal Ctrl+V delivers a paste event. The renderer does not
+                // need programmatic clipboard access.
                 a.SavesInProfile = false;
-                bool paste = a.PermissionKind == CoreWebView2PermissionKind.ClipboardRead && a.IsUserInitiated && LocalOrigin(a.Uri);
-                a.State = paste ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                a.State = CoreWebView2PermissionState.Deny;
             };
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += delegate(object s, CoreWebView2WebResourceRequestedEventArgs a) {
@@ -374,6 +376,13 @@ internal sealed class DeviceWindow : Form {
 
     async Task<object> Dispatch(string op, Dictionary<string,object> args) {
         switch (op) {
+            case "clipboardCopy":
+                object ids, content;
+                args.TryGetValue("ids", out ids);
+                return await clipboard.Copy(Field(args,"peer"), ids, args.TryGetValue("asContent",out content) && Object.Equals(content,true));
+            case "clipboardReference": return clipboard.ReadReference();
+            case "clipboardPrepare": case "clipboardCancel":
+                throw new ArgumentException("请选择要复制的资源。");
             case "settings": return main.preferences;
             case "saveSettings":
                 main.preferences = main.preferences.Save(profileDirectory,args);

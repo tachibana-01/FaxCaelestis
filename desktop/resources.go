@@ -39,6 +39,36 @@ func resourceID(dir, name string) string {
 	}
 	return dir + "/" + name
 }
+
+func (a *App) listResources(ctx context.Context, peer, dir string) ([]resource, error) {
+	if peer == "local" {
+		return a.rows(ctx, dir, true)
+	}
+	var rows []resource
+	if err := a.fetch(ctx, peer, "list", dir, false, &rows); err != nil {
+		return nil, err
+	}
+	// Do not trust a remote host to select local targets or inject absolute paths.
+	if len(rows) > catalog.MaxEntries {
+		return nil, catalog.ErrLimit
+	}
+	seen := make(map[string]bool, len(rows))
+	for i := range rows {
+		r := &rows[i]
+		if !catalog.ValidName(r.Name) || r.ID != resourceID(dir, r.Name) || seen[r.Name] || r.Size < 0 {
+			return nil, fs.ErrInvalid
+		}
+		seen[r.Name] = true
+		r.SourcePath = ""
+		switch r.Kind {
+		case "file", "folder", "image", "video", "text", "code", "zip":
+		default:
+			r.Kind = "file"
+		}
+	}
+	return rows, nil
+}
+
 func kind(name string, dir bool) string {
 	if dir {
 		return "folder"

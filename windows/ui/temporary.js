@@ -171,48 +171,48 @@ window.Temporary = (() => {
       : '';
   }
 
-  // File selections stay in this launch; the clipboard carries only an opaque reference.
-  async function copyReference(snapshot) {
-    const token = 'faxcaelestis:ra/' + FX.sessionId + '/' + crypto.randomUUID();
+  let copying = 0;
+  async function copyResources(peer, ids, asContent = false) {
+    const attempt = ++copying;
+    const waiting = setTimeout(() => {
+      if (attempt === copying) FX.toast('正在准备复制，完成后即可粘贴…');
+    }, 350);
     try {
-      await navigator.clipboard.writeText(token);
-    } catch {
-      FX.toast('未能写入剪贴板，可使用工具栏的获取按钮');
-      return;
+      const written = await FX.call('clipboardCopy', {peer, ids, asContent});
+      if (attempt !== copying) return;
+      if (written === 'fileOnly') FX.toast('已复制原文件。此图片可作为附件或粘贴到文件夹');
+      else FX.toast(written ? '已复制 ' + ids.length + ' 项，可直接粘贴' : '剪贴板已有新内容，本次复制已取消');
+    } catch (error) {
+      if (attempt === copying) FX.fault(error);
+    } finally {
+      clearTimeout(waiting);
     }
-    try { localStorage.setItem('fax.current-clip', JSON.stringify({...snapshot,token})); }
-    catch { FX.toast('未能保存应用内复制引用'); return; }
-    FX.toast('已复制 ' + snapshot.ids.length + ' 项，可粘贴到默认接收位置');
   }
 
-  async function pasteText(text, allowTemporary) {
-    if (/^faxcaelestis:ra\/[a-z\d_-]+\/[a-f\d-]{36}$/i.test(text)) {
-      let snapshot;
-      try { snapshot = JSON.parse(localStorage.getItem('fax.current-clip')); } catch {}
-      if (snapshot && snapshot.token === text && text.startsWith('faxcaelestis:ra/' + FX.sessionId + '/') && Array.isArray(snapshot.ids)) Commander.pasteReference(snapshot);
-      else FX.toast('这条资源引用已失效，请重新复制');
-    } else if (allowTemporary && text) add('text', text);
-    else FX.toast('请先在对端资源窗口复制要获取的项目');
-  }
-
-  function pasteEvent(event, allowTemporary) {
+  async function pasteEvent(event, allowTemporary) {
     const data = event.clipboardData;
     if (!data) return;
-    const image = Array.from(data.items).find(item => item.kind === 'file' && raster.test(item.type));
-    const text = data.getData('text/plain');
-    if (!image && !text) return;
     event.preventDefault();
-    if (image && allowTemporary) add('image', image.getAsFile());
-    else void pasteText(text, allowTemporary);
+    // Chromium only exposes event data synchronously. Prefer our own RA
+    // selection for in-app paste even when it also has an image or text flavor.
+    const image = allowTemporary && Array.from(data.items).find(
+      item => item.kind === 'file' && raster.test(item.type))?.getAsFile();
+    const text = allowTemporary && data.getData('text/plain');
+    try {
+      const snapshot = await FX.call('clipboardReference');
+      if (snapshot) Commander.pasteReference(snapshot);
+      else if (image) add('image', image);
+      else if (text) add('text', text);
+      else FX.toast('请先在对端资源窗口复制要获取的项目');
+    } catch (error) { FX.fault(error); }
   }
 
-  // Buttons cannot receive a native paste event. Read only when explicitly clicked.
-  async function pasteCurrent(allowTemporary) {
+  async function pasteCurrent() {
     try {
-      await pasteText(await navigator.clipboard.readText(), allowTemporary);
-    } catch {
-      FX.toast('请按 Ctrl+V 粘贴');
-    }
+      const snapshot = await FX.call('clipboardReference');
+      if (snapshot) Commander.pasteReference(snapshot);
+      else FX.toast('请先在对端资源窗口复制要获取的项目');
+    } catch (error) { FX.fault(error); }
   }
 
   async function png(item) {
@@ -228,23 +228,6 @@ window.Temporary = (() => {
     return new Promise((resolve, reject) =>
       canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('image unavailable'))), 'image/png'),
     );
-  }
-
-  function copy(item, device) {
-    if (!accessible(device)) return FX.toast('当前设备不可访问');
-    const image = item.type === 'image';
-    const format = image ? 'image/png' : 'text/plain';
-    const original = FX.call('preview',{peer:device || 'local',path:item.id,original:true}).then(value=>{
-      if (!image && typeof value?.text === 'string') return new Blob([value.text],{type:format});
-      const prefix = 'data:image/png;base64,';
-      if (!image || !value?.data?.startsWith(prefix)) throw Error('无法读取临时资源原件');
-      const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(value.data.slice(prefix.length)) :
-        Uint8Array.from(atob(value.data.slice(prefix.length)), c=>c.charCodeAt(0));
-      return new Blob([bytes],{type:format});
-    });
-    // Reserve the clipboard write during the click; bytes can arrive afterwards.
-    return navigator.clipboard.write([new ClipboardItem({[format]:original})]).then(() =>
-      FX.toast(image ? '原图已复制到剪贴板' : '完整文本已复制到剪贴板'));
   }
 
   async function preview(item) {
@@ -271,9 +254,9 @@ window.Temporary = (() => {
       (value.truncated ? '<p>仅显示开头片段。</p>' : '');
     const actions = [{label:'关闭'}];
     if (device) actions.push({label:'保存到接收位置',run:()=>Transfers.acquire(device,[item])});
-    actions.push({label:image ? '复制原图' : '复制文本',primary:true,keep:true,run:()=>copy(item,device)});
+    actions.push({label:image ? '复制原图' : '复制文本',primary:true,keep:true,run:()=>copyResources(dialogPeer,[item.id],true)});
     FX.dialog(item.name,content,actions);
   }
 
-  return { add, preview, sourceURL, copyReference, pasteEvent, pasteCurrent };
+  return { add, preview, sourceURL, copyResources, pasteEvent, pasteCurrent };
 })();

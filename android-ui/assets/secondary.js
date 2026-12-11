@@ -4,6 +4,7 @@ window.MobileSecondary = (() => {
   const modes = {free:'FreePass', password:'Password', white:'Whitelist Only'};
   const modeLabels = {free:'自由访问', password:'密码访问', white:'仅白名单'};
   const taskStates = {queued:'等待中', running:'接收中', paused:'已暂停', interrupted:'已中断', completed:'已完成'};
+  const powerNote = '长时间锁屏共享，可允许应用忽略电池优化。保持局域网连接会增加待机耗电。';
   const tabs = {active:'进行中', interrupted:'中断', completed:'已完成'};
   const ruleFilters = {all:'全部设备', remembered:'已记住', white:'白名单', black:'黑名单'};
   let taskFilter = 'active', ruleFilter = 'all', selecting = false;
@@ -141,7 +142,19 @@ window.MobileSecondary = (() => {
       const peerRow=p=>`<button type="button" class="sec-pref" data-medium="${h(p.id)}"><span>${h(UI.name(p.id)||p.name)}</span><small>${h(!p.medium||p.medium==='auto'?'自动选择':p.medium)}</small>${icon('chevron',16)}</button>`;
       return UI.header('设备连接',true)+`<div class="sec-body" data-secondary="network">${heading('本机连接信息')}<div class="sec-card">${attribute('设备名称',local.name||'读取中')}${attribute('设备指纹',local.id||'读取中')}${attribute('连接地址',addresses.join('\n')||'暂无可用地址')}${rowAction('connect','手动连接设备','','plus')}</div>${heading('设备通信介质')}<div class="sec-card">${peers.length?peers.map(peerRow).join(''):empty('desktop','暂无可选择通信介质的设备')}</div></div>`;
     }
-    return UI.header('设置',false)+`<div class="sec-body" data-secondary="settings">${heading('文件接收')}<div class="sec-card">${rowAction('destination','默认接收位置',s.destinationLabel||s.destination||'选择接收文件夹','folder')}</div>${heading('设备与运行')}<div class="sec-card">${rowAction('network','设备连接','地址与通信介质','desktop')}</div>${heading('关于')}<div class="sec-card"><button type="button" class="sec-about" data-sec-action="about" aria-label="关于 FaxCaelestis" aria-haspopup="dialog">${brand('Android')}${icon('chevron',16)}</button></div></div>`;
+    return UI.header('设置',false)+`<div class="sec-body" data-secondary="settings">${heading('文件接收')}<div class="sec-card">${rowAction('destination','默认接收位置',s.destinationLabel||s.destination||'选择接收文件夹','folder')}</div>${heading('设备与运行')}<div class="sec-card">${rowAction('network','设备连接','地址与通信介质','desktop')}${rowAction('sharing-power','熄屏共享','系统电池设置','wifi')}<p class="sec-note" data-power-note>${powerNote}</p></div>${heading('关于')}<div class="sec-card"><button type="button" class="sec-about" data-sec-action="about" aria-label="关于 FaxCaelestis" aria-haspopup="dialog">${brand('Android')}${icon('chevron',16)}</button></div></div>`;
+  }
+  async function refreshPower() {
+    const status=document.querySelector('[data-sec-action="sharing-power"] small');
+    if(!status) return;
+    try {
+      const policy=await UI.call('sharingPower');
+      if (!status.isConnected) return;
+      status.textContent=policy.restricted?'后台受限':policy.exempt?'已忽略电池优化':'系统电池优化中';
+      document.querySelector('[data-power-note]').textContent=policy.restricted
+        ? '系统已限制后台运行。点按上方进入应用信息，在电池设置中允许后台运行。'
+        : policy.exempt?'仍有熄屏掉线时，点按上方进入应用信息，在耗电管理或电池设置中允许后台运行。':powerNote;
+    } catch { /* The settings entry remains available on vendor systems. */ }
   }
   function brand(subtitle) {
     return `<img alt="" src="logo.svg"><span class="sec-stack"><strong>FaxCaelestis</strong><small>${h(subtitle)}</small></span>`;
@@ -261,6 +274,7 @@ window.MobileSecondary = (() => {
         break;
       }
       case 'network': UI.go({page:'settings',panel:'network'});break;
+      case 'sharing-power': return UI.run(()=>UI.call('openSharingPower'));
       case 'connect':
         UI.prompt('手动连接设备','',value=>{const address=String(value||'').trim();if(address)return command('connect',{address},{message:'设备已连接'});},{label:'对方设备的连接地址',message:'在对方的设置中查看 IP 地址和端口。'});
         break;
@@ -270,6 +284,7 @@ window.MobileSecondary = (() => {
   function afterRender(route) {
     const root=document.querySelector('[data-secondary]');
     if(!root) return;
+    if(root.dataset.secondary==='settings') refreshPower();
     root.onclick=e=>{
       const el=e.target.closest('button');
       if(!el||el.disabled) return;
@@ -288,5 +303,5 @@ window.MobileSecondary = (() => {
     if(route.page==='access' && selecting){endSelection();return true;}
     return false;
   }
-  return {render:route=>route.page==='access'?access():route.page==='settings'?settings(route):transfers(route),afterRender,back};
+  return {render:route=>route.page==='access'?access():route.page==='settings'?settings(route):transfers(route),afterRender,refreshPower,back};
 })();

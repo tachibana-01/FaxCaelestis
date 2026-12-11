@@ -24,29 +24,31 @@ import (
 )
 
 type App struct {
-	returnHints   chan endpoint
-	refreshWake   chan struct{}
-	discoveryPass *discoveryPass // guarded by mu
-	lifeMu        sync.RWMutex
-	ctx           context.Context
-	cancel        context.CancelFunc
-	wg            sync.WaitGroup
-	closeOnce     sync.Once
-	device        *identity.Device
-	policy        *access.Policy
-	local         *catalog.Positions
-	temps         *catalog.Positions
-	tempDir, name string
-	areaMu        sync.Mutex
-	tempNames     map[string]string
-	docs          map[string]*documentRoot
-	documentIndex string
-	listener      net.Listener
-	mu            sync.Mutex
-	peers         map[string]*deviceState
-	ifaces        map[string]string
-	previewSlots  chan struct{}
-	searches      map[*sourceSearch]struct{} // active local RA scans, guarded by areaMu
+	returnHints    chan endpoint
+	refreshWake    chan struct{}
+	discoveryPass  *discoveryPass // guarded by mu
+	lifeMu         sync.RWMutex
+	ctx            context.Context
+	cancel         context.CancelFunc
+	wg             sync.WaitGroup
+	closeOnce      sync.Once
+	device         *identity.Device
+	policy         *access.Policy
+	local          *catalog.Positions
+	temps          *catalog.Positions
+	tempDir, name  string
+	areaMu         sync.Mutex
+	tempNames      map[string]string
+	docs           map[string]*documentRoot
+	documentIndex  string
+	listener       net.Listener
+	mu             sync.Mutex
+	clipboardPeer  string
+	clipboardFiles map[string]string // last successful remote selection, keyed by published RA path
+	peers          map[string]*deviceState
+	ifaces         map[string]string
+	previewSlots   chan struct{}
+	searches       map[*sourceSearch]struct{} // active local RA scans, guarded by areaMu
 }
 
 func Open(ctx context.Context, dir, name string) (*App, error) {
@@ -143,6 +145,8 @@ type arguments struct {
 	Query                                                               string
 	ID, Peer, Path, Name, Kind, Text, Data, Address, Pin, Medium, Alias string
 	IDs, Paths                                                          []string
+	RequestID                                                           string
+	Items                                                               []TransferItem
 	List                                                                access.List
 	ExpectedList                                                        *access.List
 	Password                                                            *string
@@ -181,33 +185,10 @@ func (a *App) Call(ctx context.Context, op string, raw json.RawMessage) (any, er
 		return a.connect(ctx, q.Address, q.Pin)
 	case "medium":
 		return nil, a.chooseMedium(q.Peer, q.Medium)
+	case "clipboardPrepare":
+		return a.prepareClipboard(ctx, q.Peer, q.RequestID, q.Items)
 	case "list":
-		if q.Peer == "local" {
-			return a.rows(ctx, q.Path, true)
-		}
-		var rows []resource
-		if err := a.fetch(ctx, q.Peer, "list", q.Path, false, &rows); err != nil {
-			return nil, err
-		}
-		// Do not trust a remote host to select local targets or inject absolute paths.
-		if len(rows) > catalog.MaxEntries {
-			return nil, catalog.ErrLimit
-		}
-		seen := make(map[string]bool, len(rows))
-		for i := range rows {
-			r := &rows[i]
-			if !catalog.ValidName(r.Name) || r.ID != resourceID(q.Path, r.Name) || seen[r.Name] || r.Size < 0 {
-				return nil, fs.ErrInvalid
-			}
-			seen[r.Name] = true
-			r.SourcePath = ""
-			switch r.Kind {
-			case "file", "folder", "image", "video", "text", "code", "zip":
-			default:
-				r.Kind = "file"
-			}
-		}
-		return rows, nil
+		return a.listResources(ctx, q.Peer, q.Path)
 	case "preview":
 		if q.Peer == "local" {
 			return a.content(ctx, q.Path, q.Thumbnail, q.Original, nil)

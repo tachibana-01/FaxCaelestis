@@ -140,6 +140,13 @@ func (c *Client) Pull(ctx context.Context, path, dest string, progress func(done
 // PullLimit bounds both admitted partial data and the final size. The callback
 // runs synchronously and reports staged bytes. Success is returned after commit.
 func (c *Client) PullLimit(ctx context.Context, path, dest string, maxBytes int64, progress func(done, total int64)) error {
+	return c.PullWithCandidate(ctx, path, dest, maxBytes, "", progress)
+}
+
+// PullWithCandidate can seed an empty receive stage from a previous local
+// copy. The peer still authorizes the request and proves the staged bytes
+// using the normal resume protocol before anything becomes visible.
+func (c *Client) PullWithCandidate(ctx context.Context, path, dest string, maxBytes int64, candidate string, progress func(done, total int64)) error {
 	if maxBytes < 0 {
 		return errors.New("negative file size limit")
 	}
@@ -162,9 +169,11 @@ func (c *Client) PullLimit(ctx context.Context, path, dest string, maxBytes int6
 	prefix := ""
 	if offset > 0 {
 		prefix, err = fileDigest(ctx, stage.part, offset, make([]byte, min(int64(blockSize), offset)))
-		if err != nil {
-			return err
-		}
+	} else if candidate != "" {
+		offset, prefix, err = seedPrefix(ctx, stage.part, candidate, maxBytes)
+	}
+	if err != nil {
+		return err
 	}
 	err = c.download(ctx, stage.part, path, offset, prefix, maxBytes, progress)
 	if offset > 0 && errors.Is(err, errPrefixChanged) {
@@ -174,6 +183,32 @@ func (c *Client) PullLimit(ctx context.Context, path, dest string, maxBytes int6
 		return err
 	}
 	return stage.commit()
+}
+
+func seedPrefix(ctx context.Context, dest *os.File, candidate string, maxBytes int64) (int64, string, error) {
+	before, err := os.Lstat(candidate)
+	if err != nil || !before.Mode().IsRegular() || before.Size() == 0 || before.Size() > maxBytes {
+		return 0, "", nil
+	}
+	f, err := os.Open(candidate)
+	if err != nil {
+		return 0, "", nil
+	}
+	defer f.Close()
+	after, err := f.Stat()
+	if err != nil || !os.SameFile(before, after) || !singleLink(f, after) {
+		return 0, "", nil
+	}
+	h := sha256.New()
+	n, err := io.CopyN(io.MultiWriter(dest, h), contextReader{ctx, f}, before.Size())
+	if err != nil {
+		if ctx.Err() != nil {
+			return 0, "", ctx.Err()
+		}
+		// A transient or changing cached file is never required for a pull.
+		return 0, "", dest.Truncate(0)
+	}
+	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 var errPrefixChanged = errors.New("source prefix changed")

@@ -1,6 +1,7 @@
 package dev.faxcaelestis.android;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.*;
 import android.content.pm.PackageInfo;
@@ -14,6 +15,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.util.Base64;
 import java.io.*;
@@ -281,6 +284,19 @@ public final class MainActivity extends Activity {
 
     private Object dispatch(String op,JSONObject args) throws Exception {
         switch (op) {
+            case "sharingPower": return sharingPower();
+            case "openSharingPower": return onUi(() -> {
+                JSONObject policy=sharingPower();
+                Uri app=Uri.fromParts("package",getPackageName(),null);
+                Intent details=new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,app);
+                // Some phones freeze the app's UID independently of the standard
+                // Doze exemption. Their per-app controls live in system app info.
+                Intent target=policy.getBoolean("restricted") || policy.getBoolean("exempt")
+                    ? details : new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,app);
+                try {startActivityForResult(target,48);}
+                catch(ActivityNotFoundException | SecurityException unavailable){startActivityForResult(details,48);}
+                return true;
+            });
             case "appInfo": return appInfo();
             case "licenses":
                 return new JSONArray().put(licenseNotice("FaxCaelestis · MIT", "FaxCaelestis-LICENSE.txt"))
@@ -375,6 +391,11 @@ public final class MainActivity extends Activity {
     private <T> T onUi(Callable<T> action) throws Exception {
         FutureTask<T> job=new FutureTask<>(action);runOnUiThread(job);return job.get();
     }
+    private JSONObject sharingPower() throws JSONException {
+        return new JSONObject()
+            .put("exempt",getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()))
+            .put("restricted",Build.VERSION.SDK_INT>=28 && getSystemService(ActivityManager.class).isBackgroundRestricted());
+    }
     private Intent pick(String action,String type,boolean many,boolean write) throws Exception {
         CompletableFuture<Intent> result=new CompletableFuture<>();
         onUi(()->{
@@ -391,6 +412,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);
+        if(request==48 && view!=null)view.evaluateJavascript("window.MobileSecondary?.refreshPower()",null);
         if(request==37 && choosing!=null){CompletableFuture<Intent> f=choosing;choosing=null;f.complete(code==RESULT_OK?data:null);}
     }
     private void persist(Intent result,Uri uri,boolean write) throws IOException {

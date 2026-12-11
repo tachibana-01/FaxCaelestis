@@ -21,18 +21,26 @@ Windows uses the native File Explorer folder picker when you add a folder or cho
 
 You can share files, folders, and temporary text or images. Search across your own and accessible online Resource Areas by filename. The app supports batch downloads, transfer history, and resuming interrupted file downloads. Each device has a persistent identity and manages its own access policy, including password access, allowlists, and blocklists. A fresh install shares an empty area and uses FreePass until you change the policy.
 
+## Windows clipboard
+
+Select resources and press Ctrl+C or choose **Copy**. A single supported image can be pasted into another app. Paste files, folders, or a multi-item selection into File Explorer. For resources on another device, wait for FaxCaelestis to finish preparing the copy. Images that cannot be decoded can still be pasted as files.
+
+## Android background sharing
+
+Android 1.4 improves sharing while the screen is off or the app is in the background. Open **Settings → Screen-off sharing (熄屏共享)** to review battery optimization or open the app's system settings. Depending on the device, you may need to allow background activity in Android or the manufacturer's battery settings. Background availability varies by device and power policy. [Android power management](https://developer.android.com/training/monitoring-device-state/doze-standby)
+
 ## Android-hosted hotspots
 
 When Android hosts a Wi-Fi hotspot, a peer that joins the hotspot can discover the Android device automatically and transfer files directly over the local link. Open FaxCaelestis on both devices. Mobile data is optional while the hotspot stays active and permits local traffic.
 
-Android ↔ Windows was verified on physical devices. Android ↔ Android was verified with two emulators. The combination of two physical Android phones has not yet been verified.
+Android-to-Android connectivity is improved on regular local networks and Android-hosted hotspots. Earlier hotspot validation covered Android ↔ Windows on physical devices and Android ↔ Android with two emulators.
 
 ## Current limits
 
 - The release supports direct transfers over reachable IP links. Guest Wi-Fi isolation, VPN routing, or firewalls can prevent discovery or connection. Bluetooth and USB data-cable transfers are outside the supported release paths.
-- On Windows, closing the device bar leaves the app in the tray. On Android, the foreground service can continue in the background, but system power settings can still interrupt transfers. Temporary items are cleared when the device service exits.
+- On Windows, closing the device bar leaves the app in the tray. Temporary items are cleared when the device service exits.
 - Android document providers can limit random reads and resume. For cloud documents with that limitation, save a local copy before sharing. Files in the app's private receive directory are removed on uninstall. Export files you want to keep.
-- An Android update requires the same signing certificate and a compatible version code. The official APK reports version 1.3 (code 4) and uses the existing signing certificate, so it can update the previous official release in place and keep app data. Builds signed with a different key cannot replace it in place.
+- An Android update requires the same signing certificate and a compatible version code. The official APK reports version 1.4 (code 5) and uses the existing signing certificate, so it can update the previous official release in place and keep app data. Builds signed with a different key cannot replace it in place.
 
 ## Build from source
 

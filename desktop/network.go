@@ -355,13 +355,17 @@ func (a *App) browseInterfaces(ctx context.Context, advertisers map[string]conte
 	return probes, lastErr
 }
 
-func (a *App) addManualRoutes(start time.Time, probes map[endpointKey]*endpoint) {
+func (a *App) addKnownRoutes(start time.Time, probes map[endpointKey]*endpoint) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for id, p := range a.peers {
 		for k, r := range p.routes {
 			age := start.Sub(r.seen)
-			if age > presenceTTL && (!r.manual || age > 3*time.Minute) {
+			sameLink := r.local != "" && a.ifaces[r.medium] == r.local
+			// A phone can stop receiving multicast while its TCP listener is
+			// fully usable. Give its verified address a unicast check on the
+			// same interface. Bound how long unconfirmed addresses can survive.
+			if age > 3*time.Minute || age > presenceTTL && !r.manual && (!sameLink || r.unreachable) {
 				r.client.CloseIdleConnections()
 				delete(p.routes, k)
 				continue
@@ -369,7 +373,7 @@ func (a *App) addManualRoutes(start time.Time, probes map[endpointKey]*endpoint)
 			key := keyOf(r)
 			if !r.seen.Before(start) {
 				delete(probes, key)
-			} else if r.manual && age > 5*time.Second && probes[key] == nil {
+			} else if probes[key] == nil && (r.manual && age > 5*time.Second || sameLink && age > presenceTTL/2) {
 				probes[key] = r
 			}
 		}
@@ -456,7 +460,7 @@ func (a *App) discover() {
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(a.ctx, 8*time.Second)
 		checked, browseErr := a.browseInterfaces(ctx, advertisers)
-		a.addManualRoutes(start, checked)
+		a.addKnownRoutes(start, checked)
 		misses := a.probeRoutes(ctx, checked)
 		n := len(checked)
 		a.mu.Lock()
@@ -467,14 +471,14 @@ func (a *App) discover() {
 				n += len(more)
 				a.mu.Lock()
 			}
-			// Only visibility changes. Keep sessions and retryable routes, and
-			// never override proof from a concurrent successful authentication.
-			for _, r := range misses {
-				if p := a.peers[r.id]; p != nil {
-					old := p.routes[r.medium+" "+r.address]
-					if old != nil && old.seen.Before(start) {
-						old.unreachable = true
-					}
+		}
+		// An actual failed identity check changes visibility even during a
+		// scheduled pass. Missing multicast alone is not a failure.
+		for _, r := range misses {
+			if p := a.peers[r.id]; p != nil {
+				old := p.routes[r.medium+" "+r.address]
+				if old != nil && old.local == r.local && old.seen.Before(start) {
+					old.unreachable = true
 				}
 			}
 		}

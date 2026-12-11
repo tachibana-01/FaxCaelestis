@@ -116,7 +116,7 @@ window.Transfers = (() => {
     if(task && cmd) desk.querySelector('[data-task="'+CSS.escape(task)+'"] [data-tx="'+CSS.escape(cmd)+'"]')?.focus({preventScroll:true});
   }
   async function action(cmd,t) {
-    if (cmd==='paste') return Temporary.pasteCurrent(false);
+    if (cmd==='paste') return Temporary.pasteCurrent();
     if (cmd==='destination') return FX.pickFolder(folder=>folder && FX.saveSettings({destination:folder}));
     if (cmd==='info') {
       const actions=[{label:'关闭'}];

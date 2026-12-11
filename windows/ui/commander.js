@@ -851,20 +851,10 @@ window.Commander = (() => {
     }));
   }
   function copy() {
-    const picked = selected(active).filter((r) => !r.invalid);
-    if (active !== remote) {
-      if (picked.length === 1 && picked[0].temp) {
-        Temporary.preview(picked[0]);
-        return;
-      }
-      FX.toast('请在外部设备的开放区选择要获取的资源');
-      return;
-    }
-    if (!picked.length) {
-      FX.toast('请先选择可读取的外部资源');
-      return;
-    }
-    Temporary.copyReference({ peer: peerId, ids: picked.map((r) => r.id) });
+    const picked = selected(active);
+    if (!picked.length) return FX.toast('请先选择要复制的资源');
+    if (picked.some(r => r.invalid)) return FX.toast('选区中有不可用的资源，请重新选择');
+    Temporary.copyResources(active === local ? 'local' : peerId, picked.map(r => r.id));
   }
   function acquireSnapshot(snapshot, custom = false) {
     if (!snapshot || !FX.canRead(snapshot.peer)) { FX.toast('来源设备当前不可访问'); return; }
@@ -934,7 +924,7 @@ window.Commander = (() => {
       return;
     }
     if (cmd === 'paste') {
-      Temporary.pasteCurrent(false);
+      Temporary.pasteCurrent();
       return;
     }
     if (cmd === 'options') {
@@ -1025,9 +1015,9 @@ window.Commander = (() => {
         icon: 'info',
         run: () => open(side, item),
       });
+    if (valid) options.push({ label: '复制', icon: 'copy', run: copy });
     if (side === remote && valid)
       options.push(
-        { label: '复制', icon: 'copy', run: copy },
         { label: '获取到默认位置', icon: 'download', run: () => receive() },
         { label: '获取到…', icon: 'folder', run: () => receive(true) },
       );

@@ -312,7 +312,7 @@
     }
   }
   function paste() {
-    Temporary.pasteCurrent(false);
+    Temporary.pasteCurrent();
   }
   async function saveSettings(change) {
     await call('saveSettings', change);

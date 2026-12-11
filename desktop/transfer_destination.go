@@ -185,10 +185,14 @@ func (q *Transfers) receive(ctx context.Context, t *Task, progress func(int64, i
 	if err = q.checkFolder(filepath.Dir(t.Destination), false); err != nil {
 		return err
 	}
+	var candidate string
+	if q.candidate != nil && t.Kind != "folder" {
+		candidate = q.candidate(t.Peer, t.Path)
+	}
 	// For an ordinary file the engine already owns a resumable, no-replace
 	// transaction on the actual destination. Avoid a second staging layer.
 	if t.Kind != "folder" && t.Replace == nil {
-		return sess.Pull(ctx, t.Path, t.Destination, math.MaxInt64, progress)
+		return sess.PullWithCandidate(ctx, t.Path, t.Destination, math.MaxInt64, candidate, progress)
 	}
 	if t.Replace != nil {
 		if _, err := replacementExists(t); err != nil {
@@ -227,7 +231,7 @@ func (q *Transfers) receive(ctx context.Context, t *Task, progress func(int64, i
 		// and previews within the source's eight file-operation slots.
 		err = sess.PullTreeProgress(ctx, t.Path, payload, math.MaxInt64, 2, progress)
 	} else {
-		err = sess.Pull(ctx, t.Path, payload, math.MaxInt64, progress)
+		err = sess.PullWithCandidate(ctx, t.Path, payload, math.MaxInt64, candidate, progress)
 	}
 	if err != nil {
 		return err

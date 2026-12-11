@@ -31,6 +31,8 @@ public final class EngineService extends Service {
     private java.lang.Process process;
     private BufferedWriter input;
     private WifiManager.MulticastLock multicast;
+    private PowerManager.WakeLock sharingCpu;
+    private boolean lanActive;
     private volatile String failure;
     private volatile boolean stopping;
     Exports exports;
@@ -45,6 +47,14 @@ public final class EngineService extends Service {
         Notification note=new Notification.Builder(this,"connections").setSmallIcon(icon).setContentTitle("FaxCaelestis")
             .setContentText("设备连接服务正在运行 · 轻触打开").setContentIntent(activity).setOngoing(true).setShowWhen(false).build();
         startForeground(7134,note);
+        PowerManager power=getSystemService(PowerManager.class);
+        sharingCpu=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"FaxCaelestis:LanSharing");
+        sharingCpu.setReferenceCounted(false);
+        WifiManager wifi=getApplicationContext().getSystemService(WifiManager.class);
+        if(wifi!=null){
+            multicast=wifi.createMulticastLock("FaxCaelestis discovery");
+            multicast.setReferenceCounted(false);
+        }
         writes.execute(this::startEngine);
         maintenance.execute(exports::recover);
         maintenance.scheduleWithFixedDelay(()->{
@@ -55,14 +65,12 @@ public final class EngineService extends Service {
         },2,4,TimeUnit.SECONDS);
     }
     @Override public int onStartCommand(Intent intent,int flags,int id){
-        if(intent!=null && STOP.equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
+        if(intent!=null && STOP.equals(intent.getAction())){stopSharing();stopSelf();return START_NOT_STICKY;}
         return START_STICKY;
     }
     private void startEngine(){
         try{
-            WifiManager wifi=getApplicationContext().getSystemService(WifiManager.class);
-            if(wifi!=null){multicast=wifi.createMulticastLock("FaxCaelestis discovery");multicast.setReferenceCounted(false);multicast.acquire();}
-            platform=new PlatformSocket(getApplicationContext());
+            platform=new PlatformSocket(getApplicationContext(),this::updateLanLocks);
             File profile=new File(getFilesDir(),"profile");
             if(!profile.isDirectory() && !profile.mkdirs())throw new IOException("无法创建应用数据目录");
             File exe=new File(getApplicationInfo().nativeLibraryDir,"libfaxservice.so");
@@ -79,6 +87,21 @@ public final class EngineService extends Service {
             new Thread(()->readReplies(child),"Fax engine responses").start();
         }catch(Exception e){failed(e);}
     }
+    // Discovery already enumerates usable LANs, including tethering downstreams.
+    // Waiting for an inbound request requires the CPU even before a peer connects.
+    private synchronized void updateLanLocks(boolean hasLan) {
+        boolean serving=hasLan && !stopping && failure==null;
+        if(serving==lanActive)return;
+        lanActive=serving;
+        try{
+            if(serving)sharingCpu.acquire();
+            else if(sharingCpu.isHeld())sharingCpu.release();
+        }catch(SecurityException denied){Log.w("FaxEngine","系统限制了后台 CPU 锁",denied);}
+        if(multicast!=null)try{
+            if(serving)multicast.acquire();
+            else if(multicast.isHeld())multicast.release();
+        }catch(SecurityException denied){Log.w("FaxEngine","系统限制了局域网组播锁",denied);}
+    }
     private void readReplies(java.lang.Process child) {
         try(BufferedReader br=new BufferedReader(new InputStreamReader(child.getInputStream(),StandardCharsets.UTF_8))){
             String line;
@@ -93,6 +116,7 @@ public final class EngineService extends Service {
     }
     private void failed(Exception e) {
         failure=PlatformSocket.message(e);
+        updateLanLocks(false);
         if(!stopping)Log.e("FaxEngine",failure);
         for(CompletableFuture<Object> request:pending.values())request.completeExceptionally(e);
         pending.clear();
@@ -134,16 +158,19 @@ public final class EngineService extends Service {
         }
         edit.apply();return result;
     }
-    @Override public void onDestroy(){
-        stopping=true;maintenance.shutdownNow();
+    private void stopSharing(){
+        if(stopping)return;
+        stopping=true;updateLanLocks(false);maintenance.shutdownNow();
         writes.execute(()->{
             try{if(input!=null)input.close();}catch(IOException ignored){}
             try{if(process!=null && !process.waitFor(4,TimeUnit.SECONDS))process.destroyForcibly();}
             catch(InterruptedException e){Thread.currentThread().interrupt();}
             try{if(platform!=null)platform.close();}catch(IOException ignored){}
-            if(multicast!=null && multicast.isHeld())multicast.release();
             failed(new IOException("服务已退出"));
         });
-        writes.shutdown();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
+        writes.shutdown();stopForeground(STOP_FOREGROUND_REMOVE);
+    }
+    @Override public void onDestroy(){
+        stopSharing();super.onDestroy();
     }
 }
