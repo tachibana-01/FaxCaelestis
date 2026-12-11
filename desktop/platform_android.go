@@ -39,7 +39,7 @@ func init() {
 }
 
 // Android can prohibit the application's netlink requests. The service reads
-// the active Wi-Fi/Ethernet networks via ConnectivityManager instead.
+// upstream Wi-Fi/Ethernet and local hotspot links via Android platform APIs.
 func androidIPv4Links(ctx context.Context) []discovery.IPv4Link {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

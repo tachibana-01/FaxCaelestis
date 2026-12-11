@@ -8,6 +8,7 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.regex.Pattern;
 import org.json.*;
 
 /** Private return channel for the engine. The kernel identifies the caller's UID. */
@@ -70,19 +71,81 @@ final class PlatformSocket implements Closeable {
         String text=cause.getMessage();
         return text==null || text.isEmpty() ? cause.getClass().getSimpleName() : text;
     }
+    // The common Wi-Fi HAL names, including Android's bridged (dual-band) AP.
+    private static final Pattern WIFI_INTERFACE = Pattern.compile(
+        "(?:ap_br_|br[-_])?(?:wlan|swlan|wifi|softap|ap|sap|mlan)[0-9]+(?:[.-][0-9]+)?",
+        Pattern.CASE_INSENSITIVE);
+
+    private static boolean wifiFacing(String name) {
+        if (WIFI_INTERFACE.matcher(name).matches()) return true;
+        // Some vendors use another name, or put IPv4 on a plain bridge such as br0.
+        // Use kernel Wi-Fi/bridge membership if readable; a private address alone
+        // does not identify a Wi-Fi link (cellular networks and VPNs use them too).
+        File sys = new File("/sys/class/net", name);
+        if (new File(sys, "phy80211").exists()) return true;
+        String[] members = new File(sys, "brif").list();
+        if (members != null) for (String member : members) {
+            if (WIFI_INTERFACE.matcher(member).matches() ||
+                    new File("/sys/class/net/" + member, "phy80211").exists()) return true;
+        }
+        return false;
+    }
+
+    private static void addLink(JSONArray list, NetworkInterface iface, InetAddress ip, int prefix) throws JSONException {
+        list.put(new JSONObject().put("name", iface.getName()).put("index", iface.getIndex())
+            .put("ip", ip.getHostAddress()).put("prefix", prefix));
+    }
+
+    private static LinkAddress lanIPv4(LinkProperties properties) {
+        for (LinkAddress address : properties.getLinkAddresses()) {
+            if (address.getAddress() instanceof Inet4Address && address.getPrefixLength() > 0) return address;
+        }
+        return null;
+    }
+
     JSONArray interfaces() throws Exception {
-        JSONArray list=new JSONArray();
-        ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);
-        for (Network n:cm.getAllNetworks()) {
-            NetworkCapabilities caps=cm.getNetworkCapabilities(n);LinkProperties lp=cm.getLinkProperties(n);
-            if (caps==null || lp==null || lp.getInterfaceName()==null
-                    || !(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) continue;
-            NetworkInterface iface=NetworkInterface.getByName(lp.getInterfaceName());
-            if (iface==null) continue;
-            for (LinkAddress la:lp.getLinkAddresses()) if (la.getAddress() instanceof Inet4Address) {
-                list.put(new JSONObject().put("name",iface.getName()).put("index",iface.getIndex())
-                    .put("ip",la.getAddress().getHostAddress()).put("prefix",la.getPrefixLength()));break;
+        JSONArray list = new JSONArray();
+        Set<String> otherNetworks = new HashSet<>();
+        Map<String, LinkAddress> lan = new HashMap<>();
+        ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
+        for (Network n : cm.getAllNetworks()) {
+            LinkProperties lp = cm.getLinkProperties(n);
+            if (lp == null || lp.getInterfaceName() == null) continue;
+            NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+            if (caps == null) continue;
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) {
+                LinkAddress address = lanIPv4(lp);
+                if (address != null) lan.put(lp.getInterfaceName(), address);
+            } else {
+                otherNetworks.add(lp.getInterfaceName());
             }
+        }
+        Enumeration<NetworkInterface> interfaces;
+        try { interfaces = NetworkInterface.getNetworkInterfaces(); }
+        catch (SocketException | NullPointerException unavailable) { return list; } // pre-Android 12 virtual-interface race
+        while (interfaces != null && interfaces.hasMoreElements()) {
+            NetworkInterface iface = interfaces.nextElement();
+            String name = iface.getName();
+            if (iface.getIndex() <= 0) continue;
+            LinkAddress address = lan.get(name);
+            if (address != null) {
+                addLink(list, iface, address.getAddress(), address.getPrefixLength());
+                continue;
+            }
+            if (otherNetworks.contains(name)) continue;
+            // A tethering downstream need not be a ConnectivityManager.Network,
+            // even when some other Wi-Fi network is concurrently active.
+            try {
+                if (!iface.isUp() || iface.isLoopback() || iface.isPointToPoint() || !iface.supportsMulticast()) continue;
+                for (InterfaceAddress binding : iface.getInterfaceAddresses()) {
+                    InetAddress ip = binding.getAddress();
+                    int prefix = binding.getNetworkPrefixLength();
+                    if (!(ip instanceof Inet4Address) || !ip.isSiteLocalAddress() || prefix <= 0 || prefix >= 32) continue;
+                    if (wifiFacing(name)) addLink(list, iface, ip, prefix);
+                    break;
+                }
+            } catch (SocketException | SecurityException unavailable) { /* Interface removed or hidden by this device. */ }
         }
         return list;
     }
