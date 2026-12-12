@@ -135,7 +135,7 @@ func serve(input io.Reader, output io.Writer, dir, name string) error {
 			var value any
 			var err error
 			switch req.Op {
-			case "tasks", "fetch", "pause", "resume", "discard", "historyClear":
+			case "tasks", "fetch", "pause", "resume", "discard", "historyClear", "exportAck":
 				value, err = queue.Call(call, req.Op, req.Args)
 			default:
 				value, err = app.Call(call, req.Op, req.Args)

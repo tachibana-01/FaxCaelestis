@@ -1,4 +1,10 @@
 <resources>
+    <style name="ShareTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorAccent">#1558CD</item>
+    </style>
     <style name="PhoneTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#F3F6FC</item>
         <item name="android:colorAccent">#1558CD</item>

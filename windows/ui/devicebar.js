@@ -26,7 +26,8 @@ window.DeviceBar = (() => {
     const originalMatch = term && device.alias && !folded(device.alias).includes(term) && folded(device.name).includes(term);
     const hint = device.local ? '' : FX.esc(FX.nameHint(device.id) || (originalMatch ? device.name : ''));
     const status = device.local ? '本机' : device.online ? 'Online' : 'Offline';
-    const icon = 'desktop';
+    const icon = !device.local && !device.platform ? 'link'
+      : ['android','ios'].includes(device.platform) ? 'phone' : 'desktop';
     return (
       '<button type="button" role="option" data-open-peer="' +
       id +

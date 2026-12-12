@@ -57,7 +57,7 @@ final class PlatformSocket implements Closeable {
                 }
                 if ("clipboardPng".equals(op)) {
                     String name=q.getString("name");
-                    if(!name.matches("clip-photo-[A-Za-z0-9-]+\\.fcdata"))throw new IOException("无效的临时图片");
+                    if(!name.matches("clip-(photo|share)-[A-Za-z0-9-]+\\.fcdata"))throw new IOException("无效的临时图片");
                     File dir=new File(context.getFilesDir(),"profile/temporary-content").getCanonicalFile();
                     File source=new File(dir,name);
                     if(!source.equals(source.getCanonicalFile()) || !source.isFile())throw new IOException("临时图片已失效");

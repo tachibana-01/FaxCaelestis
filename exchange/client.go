@@ -147,13 +147,19 @@ func (c *Client) PullLimit(ctx context.Context, path, dest string, maxBytes int6
 // copy. The peer still authorizes the request and proves the staged bytes
 // using the normal resume protocol before anything becomes visible.
 func (c *Client) PullWithCandidate(ctx context.Context, path, dest string, maxBytes int64, candidate string, progress func(done, total int64)) error {
+	return c.PullAs(ctx, path, dest, maxBytes, candidate, "", progress)
+}
+
+// PullAs optionally reuses the same peer's checkpoint under a previous local
+// basename. It never opens that final file, nor replaces the new destination.
+func (c *Client) PullAs(ctx context.Context, path, dest string, maxBytes int64, candidate, resumeName string, progress func(done, total int64)) error {
 	if maxBytes < 0 {
 		return errors.New("negative file size limit")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	stage, err := openStage(dest, c.statePeer, path)
+	stage, err := obtainStage(dest, c.statePeer, path, true, resumeName)
 	if err != nil {
 		return err
 	}
@@ -231,7 +237,7 @@ func DiscardPeerPartial(peerID, path, dest string) error {
 }
 
 func discardPartial(peer, path, dest string) error {
-	stage, err := obtainStage(dest, peer, path, false)
+	stage, err := obtainStage(dest, peer, path, false, "")
 	if errors.Is(err, errNoStage) {
 		return nil
 	}

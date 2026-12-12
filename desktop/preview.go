@@ -200,7 +200,7 @@ func originalFile(ctx context.Context, f *os.File, kt string) (previewResult, er
 		data, err = readLimited(f, 16<<20)
 	} else {
 		name := filepath.Base(f.Name())
-		if platformClipboardPNG == nil || !strings.HasPrefix(name, "clip-photo-") || !strings.HasSuffix(name, ".fcdata") {
+		if platformClipboardPNG == nil || !(strings.HasPrefix(name, "clip-photo-") || strings.HasPrefix(name, "clip-share-")) || !strings.HasSuffix(name, ".fcdata") {
 			return none, errors.New("此图片无法复制到剪贴板，可获取原文件")
 		}
 		data, err = platformClipboardPNG(ctx, name)

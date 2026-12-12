@@ -48,7 +48,8 @@ type App struct {
 	peers          map[string]*deviceState
 	ifaces         map[string]string
 	previewSlots   chan struct{}
-	searches       map[*sourceSearch]struct{} // active local RA scans, guarded by areaMu
+	metadataReads  map[*metadataRead]struct{} // lists and searches, guarded by areaMu
+	searchSlots    chan struct{}
 }
 
 func Open(ctx context.Context, dir, name string) (*App, error) {
@@ -63,6 +64,7 @@ func Open(ctx context.Context, dir, name string) (*App, error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	a := &App{ctx: ctx, cancel: cancel, name: name, peers: make(map[string]*deviceState), ifaces: make(map[string]string), tempNames: make(map[string]string), tempDir: filepath.Join(dir, "temporary-content"), previewSlots: make(chan struct{}, 2)}
+	a.searchSlots = make(chan struct{}, 2)
 	var err error
 	defer func() {
 		if err != nil {
@@ -211,8 +213,8 @@ func (a *App) Call(ctx context.Context, op string, raw json.RawMessage) (any, er
 		return nil, a.remove(q.IDs)
 	case "temp":
 		return a.addTemporary(q)
-	case "tempPhoto":
-		return a.registerStagedPhoto(q.Name, q.Data)
+	case "tempPhoto", "tempShare":
+		return a.registerStaged(q.Name, q.Data, op == "tempShare")
 	case "setPolicy":
 		if q.Password != nil {
 			if err := a.policy.SetPassword(*q.Password); err != nil {
@@ -223,52 +225,33 @@ func (a *App) Call(ctx context.Context, op string, raw json.RawMessage) (any, er
 			return nil, a.policy.SetWhitelistOnly(*q.WhiteOnly)
 		}
 		return nil, nil
-	case "setPinned":
-		if q.Pinned == nil || strings.EqualFold(q.ID, a.device.Fingerprint()) {
+	case "setPinned", "alias":
+		if (op == "setPinned" && q.Pinned == nil) || strings.EqualFold(q.ID, a.device.Fingerprint()) {
 			return nil, fs.ErrInvalid
 		}
 		a.mu.Lock()
-		var name string
-		if p := a.peers[q.ID]; p != nil {
-			name = p.name
+		info := a.peers[strings.ToLower(q.ID)].info()
+		a.mu.Unlock()
+		if op == "alias" {
+			return nil, a.policy.SetPeerAlias(q.ID, q.Alias, info)
+		}
+		return nil, a.policy.SetPeerPinned(q.ID, *q.Pinned, info)
+	case "setList":
+		peers := make(map[string]access.PeerInfo, len(q.IDs))
+		a.mu.Lock()
+		for _, id := range q.IDs {
+			id = strings.ToLower(id)
+			peers[id] = a.peers[id].info()
 		}
 		a.mu.Unlock()
-		return nil, a.policy.SetPinned(q.ID, *q.Pinned, name)
-	case "setList", "alias":
-		ids := q.IDs
-		if op == "alias" {
-			ids = []string{q.ID}
+		if _, self := peers[a.device.Fingerprint()]; self {
+			return nil, fs.ErrInvalid
 		}
-		for _, id := range ids {
-			if id == a.device.Fingerprint() {
-				return nil, fs.ErrInvalid
-			}
-			var err error
-			if op == "alias" {
-				err = a.policy.SetAlias(id, q.Alias)
-			} else {
-				err = a.policy.SetListIfCurrent(id, q.List, q.ExpectedList)
-				if errors.Is(err, access.ErrListChanged) {
-					return nil, errors.New("设备的名单状态已改变，请重新打开菜单。")
-				}
-			}
-			if err != nil {
-				return nil, err
-			}
-			a.mu.Lock()
-			p := a.peers[id]
-			var n string
-			if p != nil {
-				n = p.name
-			}
-			a.mu.Unlock()
-			if n != "" {
-				if err := a.policy.NoteName(id, n); err != nil {
-					return nil, err
-				}
-			}
+		err := a.policy.SetListsIfCurrent(peers, q.List, q.ExpectedList)
+		if errors.Is(err, access.ErrListChanged) {
+			return nil, errors.New("设备的名单状态已改变，请重新打开菜单。")
 		}
-		return nil, nil
+		return nil, err
 	case "forget":
 		return nil, a.policy.Forget(q.IDs...)
 	case "password":
@@ -286,6 +269,13 @@ type deviceState struct {
 	routes                 map[string]*endpoint
 	session                *session.Session
 	routeNames             []string
+}
+
+func (p *deviceState) info() access.PeerInfo {
+	if p == nil {
+		return access.PeerInfo{}
+	}
+	return access.PeerInfo{Name: p.name, Platform: p.platform}
 }
 
 func (p *deviceState) close() {

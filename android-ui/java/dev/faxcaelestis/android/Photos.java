@@ -18,7 +18,6 @@ import java.util.concurrent.*;
 /** Selected media stays in its provider. Only a published temporary image is spooled. */
 final class Photos {
     private static final String OEM_PICK="androidx.activity.result.contract.action.PICK_IMAGES";
-    private static final int TEMP_LIMIT=16<<20;
     private final Context context;
     private final Documents docs;
     private final Map<String,Documents.Entry> drafts=new ConcurrentHashMap<>();
@@ -53,7 +52,7 @@ final class Photos {
             for(Uri uri:selected){
                 Documents.Entry entry=docs.mediaInfo(uri);
                 if(!entry.mime.startsWith("image/"))throw new IOException("所选项目不是图片");
-                if(entry.size>TEMP_LIMIT)throw tooLarge();
+                TemporaryFile.checkPhotoSize(entry.size);
                 if(draft){
                     String token=UUID.randomUUID().toString();
                     JSONObject item=new JSONObject().put("token",token).put("name",entry.name);
@@ -66,7 +65,7 @@ final class Photos {
                         }finally{preview.recycle();}
                     }catch(IOException | RuntimeException unavailable){ /* The draft can still show its name. */ }
                     drafts.put(token,entry);items.put(item);
-                }else items.put(publish(service,entry));
+                }else items.put(TemporaryFile.publish(service,entry,false));
             }
         }catch(Exception e){
             if(draft){
@@ -81,33 +80,9 @@ final class Photos {
     Object publishDraft(EngineService service,String token) throws Exception {
         Documents.Entry entry=drafts.get(token);
         if(entry==null)throw new IOException("图片草稿已失效，请重新选择");
-        Object result=publish(service,entry);
+        Object result=TemporaryFile.publish(service,entry,false);
         drafts.remove(token);
         return result;
     }
     void discard(String token){drafts.remove(token);}
-    private static IOException tooLarge(){return new IOException("单张临时图片上限为 16 MiB，可用「选择图片」登记原图");}
-    private Object publish(EngineService service,Documents.Entry entry) throws Exception {
-        File dir=new File(context.getFilesDir(),"profile/temporary-content");
-        if(!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory())throw new IOException("无法准备临时图片目录");
-        File stage=File.createTempFile("clip-photo-",".fcdata",dir);
-        boolean submitted=false;
-        try{
-            try(InputStream in=docs.resolver.openInputStream(entry.uri);OutputStream out=new FileOutputStream(stage)){
-                if(in==null)throw new IOException("无法打开原图");
-                byte[] buffer=new byte[64*1024];int total=0,n;
-                while((n=in.read(buffer))!=-1){
-                    total+=n;
-                    if(total>TEMP_LIMIT)throw tooLarge();
-                    out.write(buffer,0,n);
-                }
-                if(total==0 || (entry.size>=0 && entry.size!=total))throw new IOException("原图内容已变化，请重新选择");
-            }
-            JSONObject args=new JSONObject().put("name",entry.name).put("data",stage.getName());
-            CompletableFuture<Object> registered=service.raw("tempPhoto",args);
-            registered.whenComplete((value,error)->{if(error!=null)stage.delete();});
-            submitted=true;
-            return registered.get();
-        }finally{if(!submitted)stage.delete();}
-    }
 }

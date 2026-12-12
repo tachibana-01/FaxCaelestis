@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image/png"
@@ -115,6 +114,9 @@ func (a *App) rows(ctx context.Context, path string, local bool) ([]resource, er
 	}
 	// A cloud document provider may block. Its latency must not delay withdrawal
 	// of other grants, policy changes or the publication of temporary resources.
+	// Keep the same order across refreshes so a map iteration does not make an
+	// unchanged Android directory look different to the Windows renderer.
+	slices.SortFunc(roots, func(a, b *documentRoot) int { return strings.Compare(a.Name, b.Name) })
 	entries := make([]catalog.Entry, 0, len(roots))
 	for _, r := range roots {
 		if err := ctx.Err(); err != nil {
@@ -181,6 +183,33 @@ func (a *App) provider(path string) *catalog.Positions {
 	}
 	return a.local
 }
+
+// A root listing or search can contain names from any registration. A
+// subdirectory listing only depends on its own registration. Keep the lease
+// through the last network write without holding areaMu across network I/O.
+type metadataRead struct {
+	root   string
+	cancel context.CancelFunc
+}
+
+func (a *App) beginMetadataRead(ctx context.Context, path string) (context.Context, func()) {
+	a.areaMu.Lock()
+	defer a.areaMu.Unlock()
+	op, cancel := context.WithTimeout(ctx, 20*time.Second)
+	root, _, _ := strings.Cut(path, "/")
+	read := &metadataRead{root, cancel}
+	if a.metadataReads == nil {
+		a.metadataReads = make(map[*metadataRead]struct{})
+	}
+	a.metadataReads[read] = struct{}{}
+	return op, func() {
+		cancel()
+		a.areaMu.Lock()
+		delete(a.metadataReads, read)
+		a.areaMu.Unlock()
+	}
+}
+
 func (a *App) handler() http.Handler {
 	physical, temporary := exchange.PositionHandler(a.local), exchange.PositionHandler(a.temps)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +234,9 @@ func (a *App) handler() http.Handler {
 			return
 		}
 		if r.URL.Path == "/app/desktop/list" || r.URL.Path == "/v1/list" && path == "" {
-			rows, err := a.rows(r.Context(), path, false)
+			op, done := a.beginMetadataRead(r.Context(), path)
+			defer done()
+			rows, err := a.rows(op, path, false)
 			var v any = rows
 			if r.URL.Path == "/v1/list" && err == nil {
 				entries := make([]catalog.Entry, 0, len(rows))
@@ -218,6 +249,10 @@ func (a *App) handler() http.Handler {
 				http.Error(w, "authorization withdrawn", 403)
 				return
 			}
+			if op.Err() != nil {
+				http.Error(w, "resource changed", http.StatusConflict)
+				return
+			}
 			if err != nil {
 				code := 404
 				if errors.Is(err, errPreviewBusy) {
@@ -228,8 +263,9 @@ func (a *App) handler() http.Handler {
 				http.Error(w, http.StatusText(code), code)
 				return
 			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(v)
+			if err := writeAuthorizedJSON(op, w, v); err != nil {
+				http.Error(w, "resource changed", http.StatusConflict)
+			}
 			return
 		}
 		if doc := a.document(path); doc != nil {
@@ -310,14 +346,14 @@ func (a *App) register(paths []string) error {
 func (a *App) remove(ids []string) error {
 	a.areaMu.Lock()
 	defer a.areaMu.Unlock()
-	// Names collected earlier in a scan can belong to the withdrawn root.
-	// Interrupt pending responses as well as active directory enumeration.
-	for s := range a.searches {
-		s.cancel()
-	}
 	for _, id := range ids {
 		if !catalog.ValidName(id) {
 			return errors.New("只能移除直接登记的资源")
+		}
+		for read := range a.metadataReads {
+			if read.root == "" || read.root == id {
+				read.cancel()
+			}
 		}
 		if doc := a.docs[id]; doc != nil {
 			delete(a.docs, id)
@@ -389,10 +425,14 @@ func (a *App) clearTemporary() error {
 	return nil
 }
 
-// The Android picker has already streamed the selected original into this private
-// spool. Adopt that file so downloads preserve its encoding and metadata.
-func (a *App) registerStagedPhoto(name, spoolName string) (any, error) {
-	if !catalog.ValidName(spoolName) || !strings.HasPrefix(spoolName, "clip-photo-") || !strings.HasSuffix(spoolName, ".fcdata") {
+// Android has already streamed the selected original into the private spool.
+// Adopt the bytes without passing large files through the JSON channel.
+func (a *App) registerStaged(name, spoolName string, shared bool) (any, error) {
+	prefix, category := "clip-photo-", "image"
+	if shared {
+		prefix, category = "clip-share-", kind(name, false)
+	}
+	if !catalog.ValidName(spoolName) || !strings.HasPrefix(spoolName, prefix) || !strings.HasSuffix(spoolName, ".fcdata") {
 		return nil, fs.ErrInvalid
 	}
 	path := filepath.Join(a.tempDir, spoolName)
@@ -402,7 +442,10 @@ func (a *App) registerStagedPhoto(name, spoolName string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > 16<<20 {
+	if !st.Mode().IsRegular() {
+		return nil, fs.ErrInvalid
+	}
+	if !shared && (st.Size() == 0 || st.Size() > 16<<20) {
 		return nil, errors.New("临时图片须为非空文件且不超过 16 MiB，可使用「选择图片」登记原图")
 	}
 	for _, row := range a.temps.Registrations() {
@@ -417,7 +460,7 @@ func (a *App) registerStagedPhoto(name, spoolName string) (any, error) {
 	if err = a.temps.Register(alias, path); err != nil {
 		return nil, err
 	}
-	a.tempNames[alias] = "image"
+	a.tempNames[alias] = category
 	return map[string]string{"id": alias, "name": alias}, nil
 }
 

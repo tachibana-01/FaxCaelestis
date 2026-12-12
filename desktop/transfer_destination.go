@@ -13,6 +13,7 @@ import (
 	"faxcaelestis/catalog"
 	"faxcaelestis/exchange"
 	"faxcaelestis/internal/publish"
+	"faxcaelestis/session"
 )
 
 func validTransferPath(p string) bool {
@@ -140,10 +141,18 @@ func verifyWork(t *Task, create bool) (string, error) {
 
 func (q *Transfers) cleanTask(t *Task) error {
 	if err := q.checkFolder(filepath.Dir(t.Destination), false); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			// The user may already have deleted the receive directory.
+			return nil
+		}
 		return err
 	}
 	if t.Kind != "folder" && t.Replace == nil {
-		return exchange.DiscardPeerPartial(t.Peer, t.Path, t.Destination)
+		dest := t.Destination
+		if t.ResumeName != "" {
+			dest = filepath.Join(filepath.Dir(dest), t.ResumeName)
+		}
+		return exchange.DiscardPeerPartial(t.Peer, t.Path, dest)
 	}
 	work, err := verifyWork(t, false)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -166,7 +175,7 @@ func replacementExists(t *Task) (bool, error) {
 		return false, err
 	}
 	if current.Identity != t.Replace.Identity || current.Size != t.Replace.Size || !current.Modified.Equal(t.Replace.Modified) {
-		return true, errors.New("同名文件在确认替换后发生了变化，已保留原件")
+		return true, errDestinationChanged
 	}
 	return true, nil
 }
@@ -177,12 +186,15 @@ func (q *Transfers) receive(ctx context.Context, t *Task, progress func(int64, i
 	}
 	sess, err := q.resolve(t.Peer)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", session.ErrNoRoute, err)
 	}
 	if sess == nil {
 		return errors.New("来源设备尚未连接")
 	}
 	if err = q.checkFolder(filepath.Dir(t.Destination), false); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return errReceiveFolder
+		}
 		return err
 	}
 	var candidate string
@@ -192,9 +204,12 @@ func (q *Transfers) receive(ctx context.Context, t *Task, progress func(int64, i
 	// For an ordinary file the engine already owns a resumable, no-replace
 	// transaction on the actual destination. Avoid a second staging layer.
 	if t.Kind != "folder" && t.Replace == nil {
-		return sess.PullWithCandidate(ctx, t.Path, t.Destination, math.MaxInt64, candidate, progress)
+		return sess.PullAs(ctx, t.Path, t.Destination, math.MaxInt64, candidate, t.ResumeName, progress)
 	}
-	if t.Replace != nil {
+	// Switching to a new name always cancels the old replacement decision,
+	// but continues using the task's original, private working directory.
+	replace := t.Replace != nil && t.ResumeName == ""
+	if replace {
 		if _, err := replacementExists(t); err != nil {
 			return err
 		}
@@ -231,6 +246,12 @@ func (q *Transfers) receive(ctx context.Context, t *Task, progress func(int64, i
 		// and previews within the source's eight file-operation slots.
 		err = sess.PullTreeProgress(ctx, t.Path, payload, math.MaxInt64, 2, progress)
 	} else {
+		// A verified file whose final rename failed can seed the next
+		// authenticated request just like an existing clipboard copy.
+		prior := filepath.Join(work, "prior")
+		if old, e := os.Lstat(prior); e == nil && !transferLink(old) && old.Mode().IsRegular() {
+			candidate = prior
+		}
 		err = sess.PullWithCandidate(ctx, t.Path, payload, math.MaxInt64, candidate, progress)
 	}
 	if err != nil {
@@ -242,7 +263,7 @@ func (q *Transfers) receive(ctx context.Context, t *Task, progress func(int64, i
 	if err = q.checkFolder(filepath.Dir(t.Destination), false); err != nil {
 		return err
 	}
-	if t.Replace == nil {
+	if !replace {
 		err = publish.Rename(payload, t.Destination)
 	} else {
 		exists, statErr := replacementExists(t)

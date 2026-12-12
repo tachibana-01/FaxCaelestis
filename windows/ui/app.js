@@ -25,7 +25,7 @@
   const call = LiveRA.call;
   function fault(error) { toast(error?.message || String(error)); }
   function run(promise) { return Promise.resolve(promise).catch(fault); }
-  let polling, queued = false, ready = false, signature = '', timer;
+  let polling, queued, ready = false, signature = '', timer;
   const name = (id) => {
     const p = peers.find((x) => x.id === id);
     return p ? p.alias || p.name : id;
@@ -404,24 +404,33 @@
     Temporary.pasteEvent(e, page === 'work' && FX.local);
   });
   function browsing() { return page === 'work' && (child || layout === 'work'); }
-  async function refresh(force = false) {
-    if (polling) { queued ||= force; return polling; }
+  function tracksTransfers() { return page === 'transfers' || (layout === 'work' && !child); }
+  async function refresh(force = false, files = false) {
+    if (polling) {
+      if (force) queued = {files: files || queued?.files};
+      return polling;
+    }
     polling = (async () => {
       try {
         const [snapshot, prefs, taskChanged] = await Promise.all([
           call('snapshot'), (!ready || force) ? call('settings') : settings,
-          (page === 'transfers' || (layout === 'work' && !child)) ? Transfers.refresh() : false,
+          tracksTransfers() ? Transfers.refresh() : false,
         ]);
-        const stamp = JSON.stringify([snapshot,prefs]);
+        LiveRA.snapshot(snapshot);
+        // An unrelated peer joining or leaving must not tear down a resource
+        // window's file list or a password field while the user is typing.
+        const stamp = JSON.stringify(windowPeer ? [
+          windowPeer === 'local' ? LiveRA.local.name : peers.find(p => p.id === windowPeer),
+          deviceLabel(windowPeer), prefs.destination,
+        ] : [snapshot,prefs]);
         const changed = stamp !== signature;
         signature = stamp;
-        LiveRA.snapshot(snapshot);
         Object.assign(settings,prefs);
         const first = !ready; ready = true;
         if (first || changed) render();
         else if (taskChanged) { if (page === 'transfers') Transfers.paint(); syncCounts(); }
         if (first && bridge && (page === 'search' || windowPeer)) run(call('locationReady'));
-        if (browsing() && !first) Commander.refreshDirectories(force);
+        if (browsing() && !first) Commander.refreshDirectories(files);
       } catch (e) {
         if (page === 'search') FileSearch.clear();
         if (ready) { ready = false; LiveRA.snapshot({peers:[]}); LiveRA.drop('local'); }
@@ -430,22 +439,36 @@
         $('#content').innerHTML = '<p class="pane-empty">' + esc(message) + '</p>';
       } finally {
         polling = null;
-        if (queued) { queued = false; queueMicrotask(() => refresh(true)); }
+        if (queued) {
+          const next = queued;
+          queued = null;
+          queueMicrotask(() => refresh(true, next.files));
+        }
       }
     })();
     return polling;
   }
   function schedule() {
     clearTimeout(timer);
+    if (document.hidden) return;
     timer = setTimeout(async () => {
       if (!document.hidden) await refresh();
       schedule();
-    }, document.hidden ? 12000 : page === 'transfers' ? 900 : browsing() ? 3500 : 2800);
+    }, page === 'transfers' ? 900 : browsing() ? 3500 : 2800);
   }
   window.addEventListener('faxdirectory', () => { if (ready && browsing()) render(); });
-  window.addEventListener('faxchanged', () => refresh(true));
-  window.addEventListener('focus', () => refresh(true));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); schedule(); });
+  window.addEventListener('faxchanged', ({detail}) => {
+    if (document.hidden) return;
+    const op = detail?.op;
+    if (['register','remove','temp'].includes(op)) {
+      if (browsing() && (!windowPeer || windowPeer === 'local')) LiveRA.reload('local', '', true);
+      return;
+    }
+    if (['fetch','pause','resume','discard','historyClear'].includes(op) && !tracksTransfers()) return;
+    refresh(true);
+  });
+  window.addEventListener('focus', () => refresh(true, true));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true, true); schedule(); });
   $('#content').innerHTML = '<p class="pane-empty">正在启动 FaxCaelestis…</p>';
   refresh(true); schedule();
 })();

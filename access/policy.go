@@ -46,7 +46,8 @@ var (
 )
 
 type Record struct {
-	Name           string `json:"name,omitempty"` // Last name reported by the authenticated TP.
+	Name           string `json:"name,omitempty"`     // Last name reported by the authenticated TP.
+	Platform       string `json:"platform,omitempty"` // For display only, never an access condition.
 	List           List   `json:"list,omitempty"`
 	Alias          string `json:"alias,omitempty"`
 	PinOrder       uint64 `json:"pinOrder,omitempty"` // Local presentation only. Zero means unpinned.
@@ -55,6 +56,25 @@ type Record struct {
 
 func (r Record) retained() bool {
 	return r.List != NoList || r.Alias != "" || r.PassGeneration != 0 || r.PinOrder != 0
+}
+
+// PeerInfo is supplied by a verified identity response, not by a UI request.
+type PeerInfo struct{ Name, Platform string }
+
+func (r *Record) observe(info PeerInfo) error {
+	name := strings.TrimSpace(info.Name)
+	if !validAlias(name) || !validAlias(info.Platform) {
+		return fs.ErrInvalid
+	}
+	if r.retained() {
+		if name != "" {
+			r.Name = name
+		}
+		if info.Platform != "" {
+			r.Platform = info.Platform
+		}
+	}
+	return nil
 }
 
 type state struct {
@@ -229,18 +249,39 @@ func (p *Policy) SetList(id string, list List) error {
 // SetListIfCurrent checks the observed membership within the same policy edit.
 // A nil expected value applies the requested list unconditionally.
 func (p *Policy) SetListIfCurrent(id string, list List, expected *List) error {
+	return p.SetListsIfCurrent(map[string]PeerInfo{id: {}}, list, expected)
+}
+
+// SetListsIfCurrent commits one selection and its authenticated display names
+// together. A stale menu or a failed save must not leave a partial selection.
+func (p *Policy) SetListsIfCurrent(peers map[string]PeerInfo, list List, expected *List) error {
 	if list != NoList && list != White && list != Black {
 		return fs.ErrInvalid
 	}
-	return p.editRecord(id, func(r *Record) error {
-		if expected != nil && r.List != *expected {
-			return ErrListChanged
+	return p.change(func(s *state) (bool, error) {
+		changed := false
+		for key, info := range peers {
+			id, valid := canonical(key)
+			if !valid {
+				return false, fs.ErrInvalid
+			}
+			r := s.Records[id]
+			if expected != nil && r.List != *expected {
+				return false, ErrListChanged
+			}
+			if r.List != list {
+				r.List = list
+				r.PassGeneration = 0
+			}
+			if err := r.observe(info); err != nil {
+				return false, err
+			}
+			if r != s.Records[id] {
+				storeRecord(s, id, r)
+				changed = true
+			}
 		}
-		if r.List != list {
-			r.List = list
-			r.PassGeneration = 0
-		}
-		return nil
+		return changed, nil
 	})
 }
 
@@ -256,20 +297,28 @@ func validAlias(alias string) bool {
 	return true
 }
 func (p *Policy) SetAlias(id, alias string) error {
+	return p.SetPeerAlias(id, alias, PeerInfo{})
+}
+
+func (p *Policy) SetPeerAlias(id, alias string, info PeerInfo) error {
 	alias = strings.TrimSpace(alias)
 	if !validAlias(alias) {
 		return fs.ErrInvalid
 	}
 	return p.editRecord(id, func(r *Record) error {
 		r.Alias = alias
-		return nil
+		return r.observe(info)
 	})
 }
 
 // SetPinned remembers the most recently pinned peer first, independently of admission.
 func (p *Policy) SetPinned(id string, pinned bool, name string) error {
+	return p.SetPeerPinned(id, pinned, PeerInfo{Name: name})
+}
+
+func (p *Policy) SetPeerPinned(id string, pinned bool, info PeerInfo) error {
 	id, valid := canonical(id)
-	if !valid || !validAlias(name) {
+	if !valid {
 		return fs.ErrInvalid
 	}
 	return p.change(func(s *state) (bool, error) {
@@ -283,9 +332,9 @@ func (p *Policy) SetPinned(id string, pinned bool, name string) error {
 				r.PinOrder = max(r.PinOrder, other.PinOrder)
 			}
 			r.PinOrder++
-			if name != "" {
-				r.Name = name
-			}
+		}
+		if err := r.observe(info); err != nil {
+			return false, err
 		}
 		storeRecord(s, id, r)
 		return true, nil
@@ -295,15 +344,15 @@ func (p *Policy) SetPinned(id string, pinned bool, name string) error {
 // NoteName refreshes the fallback display name of an already remembered
 // peer. Simply observing a FreePass visitor never creates a stored record.
 func (p *Policy) NoteName(id, name string) error {
-	name = strings.TrimSpace(name)
-	if !validAlias(name) || name == "" {
+	return p.NotePeer(id, PeerInfo{Name: name})
+}
+
+func (p *Policy) NotePeer(id string, info PeerInfo) error {
+	if strings.TrimSpace(info.Name) == "" {
 		return fs.ErrInvalid
 	}
 	return p.editRecord(id, func(r *Record) error {
-		if r.retained() {
-			r.Name = name
-		}
-		return nil
+		return r.observe(info)
 	})
 }
 

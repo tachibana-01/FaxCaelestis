@@ -82,11 +82,13 @@ window.LiveRA = (() => {
     return entry.pending;
   }
   function drop(peer) {
+    let removed = false;
     for (const [key,entry] of directories) if (entry.peer === peer) {
       entry.version++;
       directories.delete(key);
+      removed = true;
     }
-    window.MediaPreviews?.clear();
+    if (removed) window.MediaPreviews?.clear();
   }
   function snapshot(value) {
     Object.assign(local, value.local);

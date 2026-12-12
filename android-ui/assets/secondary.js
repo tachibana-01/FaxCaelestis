@@ -15,7 +15,8 @@ window.MobileSecondary = (() => {
   const tasks = () => UI.state.tasks || [];
   const task = id => tasks().find(t => t.id === id);
   const busy = t => t.status === 'queued' || t.status === 'running';
-  const taskGroup = t => t.status === 'completed' || t.status === 'interrupted' ? t.status : 'active';
+  const taskGroup = t => t.exportError ? 'interrupted' : t.status==='completed' && !t.exportPending ? 'completed' : t.status==='interrupted' ? 'interrupted' : 'active';
+  const failures={access:'访问受限',offline:'连接中断',missing:'来源失效',folder:'目录缺失',conflict:'同名冲突',storage:'写入受限',busy:'来源忙'};
   const button = (key, label, glyph, extra='', disabled=false) =>
     `<button type="button" class="sec-button ${extra}" data-sec-action="${key}" ${disabled?'disabled':''}>${glyph?icon(glyph,17):''}<span>${h(label)}</span></button>`;
   const tile = (glyph,color) => `<span class="sec-tile sec-tile-${color}">${icon(glyph,22)}</span>`;
@@ -76,26 +77,36 @@ window.MobileSecondary = (() => {
   }
   function taskRow(t) {
     const pct=t.total>0?Math.max(0,Math.min(99,Math.floor(100*t.done/t.total))):null;
-    const complete=t.status==='completed', action=complete?'open-result':'task-toggle';
-    const label=complete?'打开结果':busy(t)?'暂停':'继续';
+    const complete=t.status==='completed', action=t.exportError?(t.canRetryExport?'retry-save':'change-save'):complete?'open-result':'task-toggle';
+    const label=t.exportError?(t.canRetryExport?'重试保存':'重新选择位置'):complete?'打开结果':busy(t)?'暂停':'继续';
     const detail=[UI.name(t.peer) || t.peer, amount(t), rate(t)].filter(Boolean).join(' · ');
-    const state=complete?completedStatus(t):t.status==='running'&&pct!==null?pct+'%':taskStates[t.status]||t.status;
+    const state=complete?completedStatus(t):t.status==='running'&&pct!==null?pct+'%':failures[t.reason]||taskStates[t.status]||t.status;
     const progress=!complete&&pct!==null?`<span class="sec-progress" role="progressbar" aria-label="传输进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></span>`:'';
-    return `<div class="sec-job" data-job="${h(t.id)}"><button type="button" class="sec-job-body" data-sec-action="detail">${mark(t)}<span class="sec-stack"><strong>${h(t.name)}</strong><small>${h(detail)}</small>${progress}</span></button><span class="sec-percent">${h(state)}</span><button class="sec-job-key" type="button" data-sec-action="${action}" aria-label="${label} ${h(t.name)}">${icon(complete?'folder':busy(t)?'pause':'play',18)}</button></div>`;
+    return `<div class="sec-job" data-job="${h(t.id)}"><button type="button" class="sec-job-body" data-sec-action="detail">${mark(t)}<span class="sec-stack"><strong>${h(t.name)}</strong><small>${h(detail)}</small>${progress}</span></button><span class="sec-percent">${h(state)}</span><button class="sec-job-key" type="button" data-sec-action="${action}" aria-label="${label} ${h(t.name)}">${icon(t.exportError?'refresh':complete?'folder':busy(t)?'pause':'play',18)}</button></div>`;
+  }
+  function taskActions(t) {
+    const open=button('open-result',t.kind==='folder'?'打开文件夹':'打开文件','folder');
+    if(t.exportError) return (t.canRetryExport?button('retry-save','重试保存','refresh'):'')+
+      button('change-save','另存到…','download')+open+button('keep-local','仅保留在应用内','check');
+    if(t.status==='completed') return open+(t.exportPending?'':button('export-result','另存到…','download'));
+    const label=busy(t)?'暂停':t.reason==='conflict'?'保留两份并继续':t.reason==='folder'?'重建目录并继续':
+      UI.device(t.peer)?.outbound==='password'?'验证并继续':t.kind==='folder'?'重新获取文件夹':'继续获取';
+    return button('task-toggle',label,busy(t)?'pause':'play')+
+      (t.reason==='missing' && UI.device(t.peer)?button('view-source','查看来源','folder'):'')+
+      button('discard','清理未完成内容','trash','sec-danger');
   }
   function detail(t) {
     const header=UI.header('任务详情',true);
     if(!t) return header+`<div class="sec-body" data-secondary="task">${empty('transfer','任务记录已清除')}</div>`;
     const values=[['状态',t.status==='completed'?completedStatus(t):taskStates[t.status]||t.status],['来源设备',UI.name(t.peer)||t.peer],['本机接收位置',t.destinationLabel||t.destination],['已接收',amount(t)]];
     if(t.exportUri) values.push(['另外保存至','所选文件夹']);
-    if(t.exportError) values.push(['保存失败',t.exportError+'。已接收的文件仍在本机，可重新另存。']);
+    if(t.exportError) values.push(['保存失败',t.exportError+'。已接收的副本仍在应用内，重新保存无需下载。']);
+    if(t.kind==='folder' && !busy(t) && t.status!=='completed')values.push(['恢复方式','按来源当前内容重新获取整个文件夹。']);
     if(rate(t)) values.push(['当前速度',rate(t)]);
     if(t.error) values.push(['提示',t.error]);
     const stamp=new Date(t.updated);
     if(!Number.isNaN(+stamp)) values.push(['最近更新',stamp.toLocaleString()]);
-    const actions=t.status==='completed'?button('open-result',t.kind==='folder'?'打开文件夹':'打开文件','folder')+button('export-result','另存到…','download'):
-      button('task-toggle',busy(t)?'暂停':'继续获取',busy(t)?'pause':'play')+button('discard','清理未完成内容','trash','sec-danger');
-    return header+`<div class="sec-body" data-secondary="task" data-job="${h(t.id)}"><div class="sec-detail-name">${mark(t)}<h2>${h(t.name)}</h2></div><div class="sec-card">${values.map(([k,v])=>attribute(k,v)).join('')}</div><div class="sec-actions">${actions}</div></div>`;
+    return header+`<div class="sec-body" data-secondary="task" data-job="${h(t.id)}"><div class="sec-detail-name">${mark(t)}<h2>${h(t.name)}</h2></div><div class="sec-card">${values.map(([k,v])=>attribute(k,v)).join('')}</div><div class="sec-actions sec-batch-actions">${taskActions(t)}</div></div>`;
   }
   function transfers(route) {
     observeProgress();
@@ -201,7 +212,7 @@ window.MobileSecondary = (() => {
     if(options.cancellable && !result) return;
     if(options.success) options.success(result);
     if(options.refresh!==false) {
-      try {await UI.refresh();} catch(e) {UI.toast(e.message||String(e)); return;}
+      try {await UI.refresh(true);} catch(e) {UI.toast(e.message||String(e)); return;}
     }
     if(options.message) UI.toast(options.message);
   }
@@ -242,13 +253,37 @@ window.MobileSecondary = (() => {
     const list=[...new Set(['auto',...(p.media||[]),p.medium].filter(Boolean))];
     UI.sheet('通信介质 · '+UI.name(p.id),list.map(key=>({label:key==='auto'?'自动选择':key,icon:(p.medium||'auto')===key?'check':'transfer',run:()=>command('medium',{peer:p.id,medium:key})})));
   }
+  async function resumeTask(t) {
+    if(t.reason==='offline') await UI.call('refreshDevices');
+    if(!UI.canRead(t.peer) || t.reason==='access')await UI.refresh(true);
+    const resume=()=>command('resume',{id:t.id,keepBoth:t.reason==='conflict',createFolder:t.reason==='folder'});
+    const peer=UI.device(t.peer);
+    if(peer?.online && peer.outbound==='password'){
+      UI.prompt('验证后继续获取','',async password=>{
+        await UI.call('password',{peer:t.peer,password});
+        return resume();
+      },{type:'password',message:UI.name(t.peer)+' · 请核对设备指纹 '+t.peer.slice(0,8)+'…'+t.peer.slice(-8)});
+      return;
+    }
+    if(t.reason==='access' && peer?.online && !UI.canRead(t.peer)) UI.toast('请在来源设备上恢复本机访问权限');
+    return resume();
+  }
   function handleAction(action,id) {
     const t=task(id);
     switch(action) {
       case 'detail': if(t) UI.go({page:'transfers',taskId:id});break;
-      case 'task-toggle': if(t) return command(busy(t)?'pause':'resume',{id});break;
+      case 'task-toggle':
+        if(!t)break;
+        if(busy(t))return command('pause',{id});
+        if(!UI.route().taskId && ['folder','conflict','missing','access','storage'].includes(t.reason))return UI.go({page:'transfers',taskId:id});
+        return UI.run(()=>resumeTask(t));
+      case 'view-source': if(t) UI.go({page:'resources',peer:t.peer,path:''});break;
+      case 'retry-save': case 'change-save': case 'keep-local':
+        if(t?.exportError) return command('recoverExport',{id,mode:{'retry-save':'retry','change-save':'change','keep-local':'local'}[action]},
+          {cancellable:true,message:action==='keep-local'?'已保留在应用接收目录':'已提交保存任务'});
+        break;
       case 'open-result': if(t) return command('openReceived',{id},{refresh:false});break;
-      case 'export-result': if(t) return command('exportReceived',{id},{refresh:false});break;
+      case 'export-result': if(t) return command('exportReceived',{id},{cancellable:true,message:'已另存到所选位置'});break;
       case 'discard':
         if(t) UI.confirm('清理未完成内容？','将移除任务「'+t.name+'」及其未完成的接收内容。',()=>command('discard',{id},{success:()=>UI.back()}));
         break;

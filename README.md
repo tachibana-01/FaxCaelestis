@@ -6,7 +6,7 @@ FaxCaelestis lets each device share a read-only **Resource Area** (RA). The pers
 
 [Download from GitHub Releases](https://github.com/tachibana-01/FaxCaelestis/releases/latest)
 
-Windows uses the native File Explorer folder picker when you add a folder or choose where to receive files. On Android, open **Settings → About FaxCaelestis** to view the installed version, visit the GitHub repository, or read open-source licenses offline.
+**New in [v1.6.0](https://github.com/tachibana-01/FaxCaelestis/releases/tag/v1.6.0)** — Add files directly from File Explorer or the Android share sheet. Resolve interrupted transfers in place, including Android saves that failed after the download finished.
 
 | Platform | Install |
 | --- | --- |
@@ -20,6 +20,26 @@ Windows uses the native File Explorer folder picker when you add a folder or cho
 3. On the receiving device, open the source device, select the resources, and choose **Get**. If discovery fails, use the source device's address from Settings to connect manually.
 
 You can share files, folders, and temporary text or images. Search across your own and accessible online Resource Areas by filename. The app supports batch downloads, transfer history, and resuming interrupted file downloads. Each device has a persistent identity and manages its own access policy, including password access, allowlists, and blocklists. A fresh install shares an empty area and uses FreePass until you change the policy.
+
+## Add resources from other apps
+
+**Windows.** Open **Settings → File Explorer** (设置 → 文件资源管理器). Both menu options are off on a fresh install. Right-click a file, folder, or mixed selection and choose **加入 FaxCaelestis 开放区**. This registers the original paths and starts the app in the tray if needed. Removing an entry keeps the original.
+
+| Menu | What you need |
+| --- | --- |
+| Classic (经典菜单) | Included in the portable ZIP. No administrator rights required. On Windows 11 look under **Show more options** or press Shift+F10. |
+| Windows 11 primary menu (一级菜单 · preview) | Optional x64 integration. Download [FaxCaelestis.Explorer.msix](https://github.com/tachibana-01/FaxCaelestis/releases/download/v1.6.0/FaxCaelestis.Explorer.msix) from the **same release** as the ZIP. Place it beside `FaxCaelestis.exe`, then choose the primary menu in Settings. The app checks that the file matches this build before asking for elevation. |
+
+The preview uses an **unsigned** shell extension. [Microsoft describes unsigned installation as a testing feature](https://learn.microsoft.com/windows/msix/package/unsigned-package). Installation through Windows PowerShell requires administrator approval and installs the component system-wide. Each account chooses its own portable app path. Windows policy can block installation, and Explorer controls command placement. If the command appears under App extensions, check **Customize menu → App extensions** where available. If installation is blocked or you prefer to avoid elevation, use the classic menu. No certificate import or Developer Mode is required.
+
+Use a local drive and keep the original EXE name. Turn the menu off before moving or deleting the portable folder. Turning it off removes the account binding. To remove the installed preview component, use **Windows Settings → Apps → Installed apps**. The classic option is available when the preview component is absent.
+
+**Android.** Select text, a URL, photos, videos, or files in another app. Choose **Share → FaxCaelestis**, review the selection and tap **加入**. Shared items are temporary. Files use private storage until removed or until the device service stops. For persistent access to an original, add it inside the app. Both entry points respect the current access policy. Authorized peers choose what to download.
+
+## Recovering a transfer
+
+- Open the interrupted task to retry, verify a password, recreate a missing destination folder or keep both files after a name conflict. File retries check access and reuse valid data when possible. Folder retries fetch the current tree again.
+- If Android finished receiving a file but could not save it to the selected folder, choose **Retry save**, **Save to another folder**, or **Keep in app**. These actions use the verified local copy even when the source is offline. Choosing another folder for this item leaves the default receive location unchanged.
 
 ## Windows clipboard and drag and drop
 
@@ -48,7 +68,7 @@ Android-to-Android connectivity is improved on regular local networks and Androi
 - The release supports direct transfers over reachable IP links. Guest Wi-Fi isolation, VPN routing, or firewalls can prevent discovery or connection. Bluetooth and USB data-cable transfers are outside the supported release paths.
 - On Windows, closing the device bar leaves the app in the tray. Temporary items are cleared when the device service exits.
 - Android document providers can limit random reads and resume. For cloud documents with that limitation, save a local copy before sharing. Files in the app's private receive directory are removed on uninstall. Export files you want to keep.
-- An Android update requires the same signing certificate and a compatible version code. The official APK reports version 1.4.3 (code 10) and uses the existing signing certificate, so it can update the previous official release in place and keep app data. Builds signed with a different key cannot replace it in place.
+- Android 1.6.0 (code 13) uses the existing signing certificate. Install over the previous official APK to keep the app's identity and data. Builds signed with a different key cannot replace it in place.
 
 ## Build from source
 
@@ -62,7 +82,7 @@ From the repository root, run:
 pwsh -NoProfile -File .\windows\Build.ps1 -Package
 ```
 
-The script uses the Windows .NET Framework x64 compiler and downloads the pinned WebView2 SDK from NuGet. The portable ZIP is written to `build/FaxCaelestis-Windows-x64.zip`.
+Install the Visual Studio **Desktop development with C++** tools and a Windows 11 SDK including MakeAppx. The script uses the Windows .NET Framework x64 compiler and downloads the pinned WebView2 SDK from NuGet. It writes the portable ZIP to `build/FaxCaelestis-Windows-x64.zip` and the optional companion to `build/windows-x64/FaxCaelestis.Explorer.msix`. Use the companion generated in the same build.
 
 ### Android
 
@@ -77,6 +97,16 @@ This compiles the native engine and Java app, then signs `build/FaxCaelestis-And
 ## 中文简介
 
 FaxCaelestis 让每台设备管理自己的只读开放区。来源设备决定共享哪些文件和谁能读取，接收方自行浏览、搜索和获取副本。支持 Windows x64 与 Android 8.0 及以上版本。下载安装后，将设备接入可互访的局域网，在来源设备添加资源，再从另一台设备打开来源设备并获取。
+
+### 从系统添加资源
+
+- **Windows** 在「设置 → 文件资源管理器」开启右键菜单。经典菜单随便携包提供，无需管理员权限。Windows 11 下可从「显示更多选项」进入。右键单个或多个文件、文件夹，选择「加入 FaxCaelestis 开放区」，即使程序未运行也能登记原路径。
+- **Windows 11 一级菜单（可选试用）** 将同版 Release 的 `FaxCaelestis.Explorer.msix` 放到主程序旁，再从应用设置启用。此扩展未签名，需管理员确认安装到整台电脑，按账户关联当前程序。系统策略可能阻止安装，菜单位置也由资源管理器决定。若归入「应用扩展」，可在支持的系统上通过「自定义菜单」调整。移动程序前先关闭菜单，卸载扩展请到 Windows「已安装的应用」。
+- **Android** 从其他应用分享给 FaxCaelestis，确认后加入临时资源。服务停止时清除暂存副本。希望长期开放原件时，请在应用内登记。
+
+### 传输中断
+
+打开原任务，根据提示验证密码、重建目录或处理同名冲突。单文件重试会重新核对访问权限并尽量复用已有数据，文件夹会按来源当前内容重新获取。Android 若已收完但保存失败，可重试保存、另存到其他位置或仅保留在应用内，来源离线也能处理。
 
 ## License
 

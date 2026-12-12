@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.faxcaelestis.android" android:versionCode="10" android:versionName="1.4.3">
+    package="dev.faxcaelestis.android" android:versionCode="13" android:versionName="1.6.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -19,6 +19,16 @@
         <service android:name=".EngineService" android:foregroundServiceType="connectedDevice" android:exported="false" />
         <provider android:name=".ReceivedProvider" android:authorities="dev.faxcaelestis.android.received"
             android:exported="false" android:grantUriPermissions="true" />
+        <activity android:name=".ShareActivity" android:exported="true" android:excludeFromRecents="true"
+            android:theme="@style/ShareTheme" android:taskAffinity="dev.faxcaelestis.android.share"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|fontScale|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|fontScale|uiMode"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden">

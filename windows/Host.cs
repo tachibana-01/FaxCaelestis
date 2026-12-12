@@ -16,9 +16,9 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyTitle("FaxCaelestis")]
 [assembly: System.Reflection.AssemblyProduct("FaxCaelestis")]
-[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.5.0")]
+[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.6.0")]
 [assembly: System.Reflection.AssemblyDescription("Windows 资源交换")]
 
 internal static class Program {
@@ -26,12 +26,16 @@ internal static class Program {
     public static int Main(string[] args) {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        bool smoke = args.Contains("--smoke");
+        bool add = args.Length > 0 && args[0] == "--add-to-ra";
+        bool smoke = !add && args.Contains("--smoke");
         string profile = Environment.GetEnvironmentVariable("FAXCAELESTIS_DATA");
         if (String.IsNullOrWhiteSpace(profile))
             profile = smoke ? Path.Combine(Path.GetTempPath(), "FaxCaelestis-check-" + Guid.NewGuid().ToString("N")) :
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FaxCaelestis", "Desktop");
         try {
+            string[] paths = add ? args.Skip(1).ToArray() : null;
+            if (add && !ExplorerRegistration.Valid(paths))
+                throw new ArgumentException("请选择本机文件或文件夹的完整路径。");
             profile = Path.GetFullPath(profile);
             if (smoke) Environment.SetEnvironmentVariable("FAXCAELESTIS_LISTEN", "127.0.0.1:0");
             string key;
@@ -40,21 +44,35 @@ internal static class Program {
             bool first;
             using (var mutex = new System.Threading.Mutex(false, key, out first))
             using (var show = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, key + ".Show")) {
-                if (!first) { show.Set(); return 0; }
+                if (!first) {
+                    if (add) ExplorerRegistration.Forward(key, paths);
+                    else show.Set();
+                    return 0;
+                }
                 Directory.CreateDirectory(profile);
                 using (var engine = new ProductEngine(profile))
-                using (var window = new DeviceWindow(args, profile, engine)) {
+                using (var window = new DeviceWindow(args, profile, engine))
+                using (var receiver = new ExplorerRegistration(key, window.QueueRegistration)) {
                     var handle = window.Handle;
                     var callback = System.Threading.ThreadPool.RegisterWaitForSingleObject(show, delegate {
                         try { window.BeginInvoke((Action)window.RestoreWindow); } catch (InvalidOperationException) { }
                     }, null, -1, false);
-                    try { Application.Run(window); return window.Result; }
+                    try {
+                        if (add) {
+                            // Start just the service and tray. Show() lazily initializes
+                            // the main WebView when the user actually opens the rail.
+                            window.FormClosed += delegate { Application.ExitThread(); };
+                            window.QueueRegistration(paths);
+                            Application.Run();
+                        } else Application.Run(window);
+                        return window.Result;
+                    }
                     finally { callback.Unregister(null); }
                 }
             }
         } catch (Exception e) {
             if (smoke) { Directory.CreateDirectory(profile); File.WriteAllText(Path.Combine(profile, "smoke-error.txt"), e.ToString()); }
-            else MessageBox.Show("无法启动 FaxCaelestis。请从完整解压的程序目录运行。\n" + e.Message, "FaxCaelestis", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            else MessageBox.Show((add ? "无法加入本机开放区。\n" : "无法启动 FaxCaelestis。请从完整解压的程序目录运行。\n") + e.Message, "FaxCaelestis", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
@@ -70,6 +88,8 @@ internal sealed class DeviceWindow : Form {
     static readonly System.Threading.SemaphoreSlim shellPreviews = new System.Threading.SemaphoreSlim(2);
     ProductSettings preferences;
     readonly Timer deadline = new Timer();
+    readonly List<string> pendingPaths = new List<string>();
+    bool registering;
     readonly string profileDirectory;
     readonly bool smoke;
     readonly DeviceWindow main;
@@ -112,6 +132,7 @@ internal sealed class DeviceWindow : Form {
             tray.MouseClick += delegate(object sender, MouseEventArgs e) {
                 if (e.Button == MouseButtons.Left) RestoreWindow();
             };
+            tray.BalloonTipClicked += delegate { OpenPeer("local"); };
             tray.ContextMenuStrip.Items.Add("打开 FaxCaelestis", null, delegate { RestoreWindow(); });
             tray.ContextMenuStrip.Items.Add("退出", null, delegate { quitting = true; Close(); });
             tray.Visible = true;
@@ -439,6 +460,10 @@ internal sealed class DeviceWindow : Form {
                 return null;
             case "hide": main.HideToTray(); return null;
             case "exit": main.quitting = true; main.BeginInvoke((Action)main.Close); return null;
+            case "explorerStatus": return ExplorerMenu.Status();
+            case "explorerToggle":
+                if (smoke || !(peer == "settings" || (peer == null && mode == "work"))) throw new InvalidOperationException("请从设置中操作。");
+                return await Task.Run(() => ExplorerMenu.Configure(Field(args, "mode")));
             case "pickFiles":
                 using (var dialog = new OpenFileDialog { Multiselect=true, Title="登记到本机开放区", Filter="所有文件 (*.*)|*.*", RestoreDirectory=true })
                     return !smoke && dialog.ShowDialog(this)==DialogResult.OK ? dialog.FileNames : new string[0];
@@ -482,6 +507,44 @@ internal sealed class DeviceWindow : Form {
         var message = json.Serialize(new {type="changed",op});
         foreach (var window in main.children.Values.Concat(new[]{main}).ToArray())
             if (!window.IsDisposed && window.view.CoreWebView2 != null) window.view.CoreWebView2.PostWebMessageAsJson(message);
+    }
+
+    internal bool QueueRegistration(string[] paths) {
+        if (quitting || IsDisposed || Disposing) return false;
+        pendingPaths.AddRange(paths);
+        if (!registering) {
+            registering = true;
+            BeginInvoke((Action)RegisterFromExplorer);
+        }
+        return true;
+    }
+
+    async void RegisterFromExplorer() {
+        int total = 0, failed = 0;
+        string reason = null;
+        while (!quitting && pendingPaths.Count > 0) {
+            var paths = pendingPaths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            pendingPaths.Clear();
+            total += paths.Length;
+            try { await engine.Call("register", new { paths }); continue; }
+            catch (Exception error) {
+                if (paths.Length == 1) { failed++; reason = error.Message; continue; }
+            }
+            // Registration is idempotent. A batch can stop at a missing file;
+            // only then retry individually so later items are not lost.
+            foreach (string path in paths) {
+                if (quitting) break;
+                try { await engine.Call("register", new { paths = new[] { path } }); }
+                catch (Exception itemError) { failed++; reason = itemError.Message; }
+            }
+        }
+        registering = false;
+        if (quitting || IsDisposed) return;
+        if (total > failed) Broadcast("register");
+        string text = failed == 0 ? total + " 项已在本机开放区，点击查看。" :
+            total + " 项中有 " + failed + " 项未能登记。\n" + reason;
+        if (tray != null) tray.ShowBalloonTip(3500, "FaxCaelestis", text,
+            failed == 0 ? ToolTipIcon.Info : ToolTipIcon.Warning);
     }
 
     static readonly HashSet<string> Changes = new HashSet<string> {

@@ -12,7 +12,9 @@ window.MobileDevices = (function () {
   };
   const job = { version: 0, ids: new Set(), results: new Map(), query: '', busy: false };
   let openRow, pressTimer;
-  function art(phone) {
+  function art(platform) {
+    if (!platform) return '<span class="art">' + icon('link', 25) + '</span>';
+    const phone = platform === 'android' || platform === 'ios';
     const body = phone
       ? '<rect x="11" y="3" width="22" height="36" rx="4" fill="#385679"/><rect x="13" y="5" width="18" height="31" rx="2" fill="#dceaff"/><path d="m13 31 18-20v25H13z" fill="#a9cbec"/><path d="M19 5h6" stroke="#385679" stroke-width="2"/><circle cx="22" cy="37.6" r=".8" fill="white"/>'
       : '<rect x="3" y="5" width="38" height="27" rx="2.5" fill="#41556b"/><rect x="5" y="7" width="34" height="22" rx="1" fill="#d2e5f3"/><path d="m5 25 11-9 7 6 9-10 7 7v10H5z" fill="#87b6da"/><path d="m5 28 10-7 8 4 9-5 7 3v6H5z" fill="#557ea2"/><path d="M19 32h6v4l6 1v2H13v-2l6-1z" fill="#61768b"/>';
@@ -75,7 +77,7 @@ window.MobileDevices = (function () {
       )
       .join(
         '',
-      )}</div><button class="peer-face" aria-label="${h(UI.name(p.id))}，${p.online ? '在线' : '离线'}">${art(p.platform === 'android')}<span class="card-text"><span class="device-line"><strong class="device-name">${h(UI.name(p.id))}</strong>${status(p)}</span><small>${h(subs)}</small></span><span class="peer-end">${icon(p.pinOrder ? 'pin' : 'right', 15)}</span></button></div>`;
+      )}</div><button class="peer-face" aria-label="${h(UI.name(p.id))}，${p.online ? '在线' : '离线'}">${art(p.platform)}<span class="card-text"><span class="device-line"><strong class="device-name">${h(UI.name(p.id))}</strong>${status(p)}</span><small>${h(subs)}</small></span><span class="peer-end">${icon(p.pinOrder ? 'pin' : 'right', 15)}</span></button></div>`;
   }
   function blank(glyph, title, text, action = '') {
     return `<div class="blank">${icon(glyph, 27)}<b>${h(title)}</b>${h(text)}${action}</div>`;
@@ -88,7 +90,7 @@ window.MobileDevices = (function () {
         Number(b.online) - Number(a.online) ||
         UI.name(a.id).localeCompare(UI.name(b.id), 'zh-CN'),
     );
-    return `<section class="home"><button class="local-card" data-local>${art(true)}<span class="card-text"><strong>本机开放区</strong><small>${h(state.local.name)}</small><span class="local-desc"><i class="dot" ${state.ready ? '' : 'hidden'}></i>${state.ready ? '管理已开放的文件与资源' : '正在连接设备服务'}</span></span>${icon('right', 18)}</button><button class="jump" data-search>${icon('search', 18)}搜索设备或文件</button><div class="group-head"><h2>可访问设备</h2><small>共 ${peers.length} 台</small><button class="icon-btn" data-network aria-label="设备连接">${icon('wifi', 17)}</button></div>${state.error ? '<p class="error-note">' + h(state.error) + '</p>' : ''}<div class="group">${peers.length ? peers.map(row).join('') : blank('wifi', state.ready ? '正在发现附近设备' : '正在启动', '同一局域网中运行 FaxCaelestis 的设备会出现在这里。', '<br><button class="btn" data-network>查看连接信息</button>')}</div></section>`;
+    return `<section class="home"><button class="local-card" data-local>${art('android')}<span class="card-text"><strong>本机开放区</strong><small>${h(state.local.name)}</small><span class="local-desc"><i class="dot" ${state.ready ? '' : 'hidden'}></i>${state.ready ? '管理已开放的文件与资源' : '正在连接设备服务'}</span></span>${icon('right', 18)}</button><button class="jump" data-search>${icon('search', 18)}搜索设备或文件</button><div class="group-head"><h2>外部设备</h2><small>${peers.filter(p => p.online).length} / ${peers.length} 在线</small><button class="icon-btn" data-network aria-label="设备连接">${icon('wifi', 17)}</button></div>${state.error ? '<p class="error-note">' + h(state.error) + '</p>' : ''}<div class="group">${peers.length ? peers.map(row).join('') : blank('wifi', state.ready ? '正在发现附近设备' : '正在启动', '同一局域网中运行 FaxCaelestis 的设备会出现在这里。', '<br><button class="btn" data-network>查看连接信息</button>')}</div></section>`;
   }
   function info(r) {
     const p = UI.device(r.peer);

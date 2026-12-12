@@ -30,10 +30,10 @@ type fileStage struct {
 }
 
 func openStage(dest, peer, path string) (*fileStage, error) {
-	return obtainStage(dest, peer, path, true)
+	return obtainStage(dest, peer, path, true, "")
 }
 
-func obtainStage(dest, peer, path string, create bool) (*fileStage, error) {
+func obtainStage(dest, peer, path string, create bool, resumeName string) (*fileStage, error) {
 	if dest == "" {
 		return nil, fs.ErrInvalid
 	}
@@ -44,6 +44,14 @@ func obtainStage(dest, peer, path string, create bool) (*fileStage, error) {
 	name := filepath.Base(dest)
 	if !catalog.ValidName(name) {
 		return nil, errors.New("invalid or reserved destination name")
+	}
+	// Keep both: the final name changes, but the original authenticated
+	// resume slot stays in the same directory under its existing lock.
+	if resumeName != "" {
+		if !catalog.ValidName(resumeName) {
+			return nil, fs.ErrInvalid
+		}
+		name = resumeName
 	}
 	if create {
 		if err = absent(dest); err != nil {

@@ -35,6 +35,8 @@ public final class EngineService extends Service {
     private boolean lanActive;
     private volatile String failure;
     private volatile boolean stopping;
+    private boolean exportCheckScheduled;
+    private boolean receiptsChecked;
     Exports exports;
 
     @Override public IBinder onBind(Intent intent) {return binder;}
@@ -57,12 +59,37 @@ public final class EngineService extends Service {
         }
         writes.execute(this::startEngine);
         maintenance.execute(exports::recover);
-        maintenance.scheduleWithFixedDelay(()->{
-            if (!stopping && exports.hasPending()) try {
-                Object rows=raw("tasks",new JSONObject()).get(15,TimeUnit.SECONDS);
-                exports.publishCompleted((JSONArray)rows);
-            }catch(Exception err){if(!stopping) Log.w("FaxEngine","接收位置尚未准备好");}
-        },2,4,TimeUnit.SECONDS);
+        scheduleExportCheck(1);
+    }
+    // Startup, a new SAF transfer or resume starts a check. Idle and paused queues do no polling.
+    synchronized void scheduleExportCheck(int seconds) {
+        if(stopping || failure!=null || exportCheckScheduled)return;
+        exportCheckScheduled=true;
+        maintenance.schedule(this::checkExports,seconds,TimeUnit.SECONDS);
+    }
+    private void checkExports() {
+        // A fetch arriving while we copy a large file must be able to queue another check.
+        synchronized(this){exportCheckScheduled=false;}
+        if(stopping || failure!=null)return;
+        try {
+            // Only inspect keys that predate the queue snapshot. A concurrent
+            // save for a new task must not be mistaken for a trimmed receipt.
+            Set<String> receipts=receiptsChecked ? null : exports.prefs.getAll().keySet();
+            JSONArray tasks=(JSONArray)raw("tasks",new JSONObject()).get(15,TimeUnit.SECONDS);
+            if(receipts!=null){
+                exports.pruneReceipts(receipts,tasks);
+                receiptsChecked=true;
+            }
+            JSONArray ack=new JSONArray();
+            boolean active=exports.publishCompleted(tasks,ack);
+            if(ack.length()>0)raw("exportAck",new JSONObject().put("ids",ack)).get(15,TimeUnit.SECONDS);
+            if(active)scheduleExportCheck(4);
+        } catch(InterruptedException stop) {
+            Thread.currentThread().interrupt();
+        } catch(Exception err) {
+            if(!stopping)Log.w("FaxEngine","接收位置尚未准备好");
+            scheduleExportCheck(4);
+        }
     }
     @Override public int onStartCommand(Intent intent,int flags,int id){
         if(intent!=null && STOP.equals(intent.getAction())){stopSharing();stopSelf();return START_NOT_STICKY;}
@@ -124,11 +151,13 @@ public final class EngineService extends Service {
     CompletableFuture<Object> raw(String op,JSONObject args){
         CompletableFuture<Object> reply=new CompletableFuture<>();
         if(stopping || writes.isShutdown()){reply.completeExceptionally(new IOException("服务已退出"));return reply;}
+        if("resume".equals(op) || ("fetch".equals(op) && !args.optString("exportTree").isEmpty()))
+            reply.thenRun(()->scheduleExportCheck(1));
         try {writes.execute(()->{
             long id=next.incrementAndGet();
             try{
-                if(failure!=null || input==null || stopping)throw new IOException(failure==null?"服务未准备好":failure);
                 pending.put(id,reply);
+                if(failure!=null || input==null || stopping)throw new IOException(failure==null?"服务未准备好":failure);
                 input.write(new JSONObject().put("id",id).put("op",op).put("args",args).toString());
                 input.newLine();input.flush();
             }catch(Exception e){pending.remove(id);reply.completeExceptionally(e);}
@@ -145,20 +174,20 @@ public final class EngineService extends Service {
         for(int i=0;i<tasks.length();i++){
             JSONObject task=tasks.getJSONObject(i);
             String state=task.optString("status");
-            if(!"paused".equals(state) && !"interrupted".equals(state) && exports.prefs.contains("pending."+task.getString("id")))
+            if(task.optString("exportTree").isEmpty() && !"paused".equals(state) && !"interrupted".equals(state) && !exports.destinationTree(task).isEmpty())
                 throw new IOException("所选文件夹仍有传输或保存任务，请稍后清理");
         }
         Object result=raw("historyClear",new JSONObject()).get();
         SharedPreferences.Editor edit=exports.prefs.edit();
         for(int i=0;i<tasks.length();i++){
             JSONObject task=tasks.getJSONObject(i);
-            if("completed".equals(task.optString("status"))){
+            if("completed".equals(task.optString("status")) && task.optString("exportTree").isEmpty()){
                 String id=task.getString("id");edit.remove("saved."+id).remove("error."+id);
             }
         }
         edit.apply();return result;
     }
-    private void stopSharing(){
+    private synchronized void stopSharing(){
         if(stopping)return;
         stopping=true;updateLanLocks(false);maintenance.shutdownNow();
         writes.execute(()->{

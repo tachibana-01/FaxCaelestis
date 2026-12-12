@@ -335,10 +335,23 @@ public final class MainActivity extends Activity {
                 JSONObject task=service.task(args.getString("id"));File file=service.exports.completed(task);
                 onUi(()->{browseReceived(file);return true;});return true;
             }
+            case "recoverExport":{
+                Uri folder=null;
+                String mode=args.getString("mode");
+                if("change".equals(mode)){
+                    folder=pickTree();
+                    if(folder==null)return JSONObject.NULL;
+                }else if(!"retry".equals(mode) && !"local".equals(mode))throw new IOException("未知保存操作");
+                service.exports.recoverExport(service.task(args.getString("id")),folder,"local".equals(mode));
+                service.scheduleExportCheck(0);
+                return true;
+            }
             case "exportReceived":{
                 JSONObject task=service.task(args.getString("id"));Uri tree=pickTree();if(tree==null)return JSONObject.NULL;
                 String saved=service.exports.copyTask(task,tree).toString();
-                service.exports.prefs.edit().putString("saved."+task.getString("id"),saved).remove("error."+task.getString("id")).apply();
+                // A manual "save as" must not mark a separate, automatic export as delivered.
+                if(service.exports.destinationTree(task).isEmpty())
+                    service.exports.prefs.edit().putString("saved."+task.getString("id"),saved).remove("error."+task.getString("id")).apply();
                 return saved;
             }
             case "fetch":{
@@ -349,9 +362,8 @@ public final class MainActivity extends Activity {
                     if(!android.provider.DocumentsContract.isTreeUri(folder))throw new IOException("请从系统选择接收文件夹");
                     service.exports.docs.requireGrant(folder,true);
                 }else tree="";
-                args.put("destination",ReceivedProvider.downloads(this).getAbsolutePath());
-                JSONObject result=(JSONObject)service.raw(op,args).get();
-                service.exports.remember(result.optJSONArray("ids"),tree);return result;
+                args.put("destination",ReceivedProvider.downloads(this).getAbsolutePath()).put("exportTree",tree);
+                return service.raw(op,args).get();
             }
             case "tasks":{
                 JSONArray list=(JSONArray)service.raw(op,args).get();service.exports.decorate(list);return list;
@@ -411,6 +423,8 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         if(view!=null)view.evaluateJavascript("window.MobileSecondary?.refreshPower()",null);
+        if(view!=null && ShareActivity.changed.getAndSet(false))
+            view.evaluateJavascript("if(window.UI?.route().peer==='local')window.MobileRA?.pull()",null);
     }
     private Intent pick(String action,String type,boolean many,boolean write) throws Exception {
         Intent intent=new Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);

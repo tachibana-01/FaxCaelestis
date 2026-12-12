@@ -86,8 +86,9 @@ window.Commander = (() => {
       const peer = endpoint(side);
       const path = state(side).path.at(-1)?.id || '';
       const dir = LiveRA.directory(peer,path);
-      if (force || !dir.checked || Date.now() - dir.checked > (side === local ? 6000 : 12000)) LiveRA.reload(peer,path,force);
-      if (force && path) LiveRA.reload(peer, '', true);
+      // Automatic refreshes can share a pending read. Explicit F5 still supersedes it.
+      if (force || !dir.checked || Date.now() - dir.checked > (side === local ? 6000 : 12000)) LiveRA.reload(peer,path);
+      if (force && path) LiveRA.reload(peer);
     }
   }
   const accessible = (side) => side === local || (peer() && FX.canRead(peerId));
@@ -783,8 +784,7 @@ window.Commander = (() => {
   async function addEntries(paths) {
     if (!paths?.length) return;
     await FX.call('register', {paths});
-    if (home.path.length) navigate(local, []);
-    await LiveRA.reload(local, '', true);
+    await showRegistered('files');
     FX.toast('已登记本机资源');
   }
   function addMenu(el) {
@@ -802,35 +802,31 @@ window.Commander = (() => {
       {
         label: '添加临时文字',
         icon: 'text',
-        run: () => {
-          showTempContext();
-          Temporary.add('text');
-        },
+        run: () => Temporary.add('text'),
       },
       {
         label: '添加临时图片',
         icon: 'image',
-        run: () => {
-          showTempContext();
-          Temporary.add('image');
-        },
+        run: () => Temporary.add('image'),
       },
     ]);
   }
-  function showTempContext() {
+  // Registration always affects the root, including drops inside a subfolder.
+  // Only leave a filtered view after success. Back restores the previous view.
+  function showRegistered(scope) {
     activate(local);
-    if (home.path.length || home.query || home.scope === 'files') {
-      if (home.path.length) {
-        rememberLocation(local, home.back);
-        home.forward.length = 0;
-      }
+    if (home.path.length || home.query || (home.scope !== 'all' && home.scope !== scope)) {
+      ++locateVersion;
+      rememberLocation(local, home.back);
+      home.forward.length = 0;
       home.path = [];
       home.query = '';
-      home.scope = 'clips';
+      if (home.scope !== 'all') home.scope = scope;
       home.scroll = 0;
       clear(local);
       repaint(local);
     }
+    return LiveRA.reload(local);
   }
   function removeLocal() {
     if (active !== local) {
@@ -848,7 +844,7 @@ window.Commander = (() => {
     }
     return FX.run(FX.call('remove',{ids:items.map(r=>r.id)}).then(async () => {
       clear(local);
-      await LiveRA.reload(local,'',true);
+      await LiveRA.reload(local);
       FX.toast('已移出 ' + items.length + ' 项，原文件保留');
     }));
   }
@@ -1319,7 +1315,7 @@ window.Commander = (() => {
               if (result.nativeDrag.peer !== local) acquireSnapshot(result.nativeDrag);
               return;
             }
-            await LiveRA.reload(local,'',true);
+            await showRegistered('files');
             FX.toast('已登记拖入的资源');
           }).catch(() => FX.toast('未能登记拖入的项目，请通过添加菜单选择原件')));
         } else FX.toast('请通过添加菜单选择要开放的原件');
@@ -1346,7 +1342,7 @@ window.Commander = (() => {
     copy,
     pasteReference: acquireSnapshot,
     command,
-    showTempContext,
+    showRegistered,
     refreshDirectories,
   };
 })();

@@ -13,6 +13,7 @@
       '<rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="m10 8 6 4-6 4z"/>',
     text: '<path d="M4 6h16M4 10h12M4 14h16M4 18h10"/>',
     desktop: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v4m-5 0h10"/>',
+    phone: '<rect x="6" y="2" width="12" height="20" rx="2.8"/><path d="M10 5h4m-3 14h2"/>',
     laptop: '<rect x="5" y="4" width="14" height="12" rx="1.6"/><path d="m5 16-3 3v1h20v-1l-3-3"/>',
     shield: '<path d="m12 2 8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5z"/><path d="m8.5 11.5 2.5 2.5 4.5-5"/>',
     lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',

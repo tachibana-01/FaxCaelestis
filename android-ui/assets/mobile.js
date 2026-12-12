@@ -23,7 +23,8 @@
   const history = [{ page: 'devices' }];
   let toastTimer,
     refreshing,
-    signature = '',
+    snapshotKey = '',
+    tasksKey = '',
     foreground = true;
   const route = () => history[history.length - 1];
   const esc = (value) =>
@@ -156,6 +157,7 @@
     closeSheet();
     render();
     main.scrollTop = next.scroll || 0;
+    if (reset && (next.page === 'transfers' || next.page === 'settings')) refresh(true);
   }
   function back() {
     if (overlay.firstChild) {
@@ -181,6 +183,7 @@
   function render() {
     const r = route(),
       isRoot = roots.some(([p]) => p === r.page) && !r.panel && !r.taskId;
+    if (r.page !== 'resources') MobileRA.leave();
     if (r.page === 'resources') {
       main.innerHTML = MobileRA.render(r);
       MobileRA.afterRender(r);
@@ -206,24 +209,37 @@
     const t = e.target.closest('[data-tab]');
     if (t && t.dataset.tab !== route().page) go({ page: t.dataset.tab }, true);
   };
-  async function refresh() {
+  async function refresh(fresh = false) {
+    if (fresh && refreshing) await refreshing;
     if (refreshing) return refreshing;
     refreshing = (async () => {
       try {
+        const page = route().page;
         const [snapshot, tasks, location] = await Promise.all([
           call('snapshot'),
-          call('tasks'),
-          call('receiveLocation'),
+          page === 'transfers' ? call('tasks') : null,
+          page === 'settings' ? call('receiveLocation') : null,
         ]);
-        const key = JSON.stringify([snapshot, tasks, location]);
-        if (key === signature && !state.error) {
+        const key = JSON.stringify(snapshot);
+        let changed = key !== snapshotKey || !!state.error;
+        if (changed) applySnapshot(snapshot, key);
+        if (page === 'transfers') {
+          const next = JSON.stringify(tasks || []);
+          if (next !== tasksKey) {
+            tasksKey = next;
+            state.tasks = tasks || [];
+            if (route().page === page) changed = true;
+          }
+        }
+        if (page === 'settings') {
+          const name = location?.name || location?.path || '应用接收目录';
+          if (name !== state.settings.destination && route().page === page) changed = true;
+          state.settings.destination = name;
+        }
+        if (!changed) {
           if (route().page === 'resources') MobileRA.poll();
           return;
         }
-        signature = key;
-        applySnapshot(snapshot);
-        state.tasks = tasks || [];
-        state.settings.destination = location?.name || location?.path || '应用接收目录';
         if (route().page === 'search') MobileDevices.updateResults(route());
         else render();
       } catch (e) {
@@ -239,13 +255,14 @@
     })().finally(() => (refreshing = null));
     return refreshing;
   }
-  function applySnapshot(snapshot) {
+  function applySnapshot(snapshot, key = JSON.stringify(snapshot)) {
+    snapshotKey = key;
     state.error = '';
     state.ready = true;
     state.local = snapshot.local;
     state.peers = (snapshot.peers || []).map((p) => ({
       ...p,
-      type: { android: 'Android', windows: 'Windows', linux: 'Linux' }[p.platform] || '设备',
+      type: { android: 'Android', windows: 'Windows', linux: 'Linux', darwin: 'macOS', ios: 'iOS' }[p.platform] || '设备',
       outbound: p.outbound === 'whitelist-only' ? 'whitelist' : p.outbound,
     }));
     state.interfaces = snapshot.interfaces || [];
@@ -273,8 +290,7 @@
   }
   async function mutate(op, args, message) {
     await call(op, args);
-    if (refreshing) await refreshing;
-    await refresh();
+    await refresh(true);
     if (message) toast(message);
   }
   function unlock(id) {

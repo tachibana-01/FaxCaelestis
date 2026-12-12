@@ -387,8 +387,14 @@ func (s *Session) Pull(ctx context.Context, path, dest string, maxBytes int64, p
 // PullWithCandidate revalidates a possible local copy against this same
 // authenticated source. A missing or stale copy uses the usual transfer.
 func (s *Session) PullWithCandidate(ctx context.Context, path, dest string, maxBytes int64, candidate string, progress func(int64, int64)) error {
+	return s.PullAs(ctx, path, dest, maxBytes, candidate, "", progress)
+}
+
+// PullAs changes only the publication name after a local conflict. Prefix
+// verification, authorization and fallback routes are identical to Pull.
+func (s *Session) PullAs(ctx context.Context, path, dest string, maxBytes int64, candidate, resumeName string, progress func(int64, int64)) error {
 	return s.run(ctx, func(live context.Context, c *exchange.Client) error {
-		return c.PullWithCandidate(live, path, dest, maxBytes, candidate, progress)
+		return c.PullAs(live, path, dest, maxBytes, candidate, resumeName, progress)
 	})
 }
 

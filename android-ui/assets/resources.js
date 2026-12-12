@@ -23,9 +23,16 @@ window.MobileRA = (() => {
   function report(error) { UI.toast(error?.message || String(error)); }
   function act(fn) { return () => Promise.resolve().then(fn).catch(report); }
   function matches(item) { return !!item && (!view.query || item.name.toLocaleLowerCase().includes(view.query.trim().toLocaleLowerCase())); }
+  function leave() {
+    if(!view)return;
+    observer?.disconnect();observer=null;
+    view.targets=null;view.pumpThumbs=null;
+    view=currentRoute=null;
+    selected.clear();choosing=false;
+  }
   function renew(route) {
     if (view && view.peer===route.peer && view.path===(route.path||'') && view.detail===(route.detail||'') && currentRoute===route) return;
-    observer?.disconnect();
+    leave();
     view = {peer:route.peer,path:route.path||'',detail:route.detail||'',rows:[],signature:'',status:'initial',
       checked:0,preview:null,previewRequested:false,thumbs:new Map(),queue:new Set(),loadingThumbs:0,inFlight:new Set(),query:'',filtering:false};
     currentRoute=route; selected=new Set(route.select ? [route.select] : []);choosing=!!route.select;
@@ -84,11 +91,12 @@ window.MobileRA = (() => {
     const item=find(v.peer,v.detail);
     if (!item || item.invalid || v.previewRequested || !['text','code','image','video'].includes(item.kind))return;
     v.previewRequested=true;
-    try {
-      const result=await UI.call('preview',{peer:v.peer,path:item.id});
-      if(mounted(v) && readable(v.peer))v.preview=result || {kind:'unsupported'};
-    } catch(error) { if(mounted(v))v.preview={kind:'error',text:error.message || String(error)}; }
-    if(mounted(v))UI.render();
+    let result;
+    try {result=await UI.call('preview',{peer:v.peer,path:item.id});}
+    catch(error) {result={kind:'error',text:error.message || String(error)};}
+    if(!mounted(v) || !readable(v.peer) || find(v.peer,v.detail)!==item)return;
+    v.preview=result || {kind:'unsupported'};
+    UI.render();
   }
   function bytes(size) {
     if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) return '';
@@ -258,7 +266,7 @@ window.MobileRA = (() => {
     if(!roots.size){UI.toast('请选择已登记的资源');return;}
     const v=view;
     UI.sheet('移出 '+roots.size+' 项开放资源？',[{label:'移出开放区',icon:'trash',danger:true,run:act(async()=>{
-      try {await UI.call('remove',{ids:[...roots]});selected.clear();choosing=false;UI.toast('已移出开放区');}
+      try {await UI.call('remove',{ids:[...roots]});if(mounted(v)){selected.clear();choosing=false;}UI.toast('已移出开放区');}
       finally {await load(v,true);if(mounted(v))UI.render();}
     })}]);
   }
@@ -425,7 +433,7 @@ window.MobileRA = (() => {
     }
   }
   function observeThumbs(page,v){
-    observer?.disconnect();v.queue.clear();
+    observer?.disconnect();observer=null;v.queue.clear();v.targets=null;v.pumpThumbs=null;
     if(!grid || v.detail || !window.IntersectionObserver)return;
     const rows=new Map(all(v.peer).map(r=>[r.id,r]));
     const targets=new Map();
@@ -434,7 +442,8 @@ window.MobileRA = (() => {
       while(v.loadingThumbs<2 && v.queue.size){
         const id=v.queue.values().next().value;
         v.queue.delete(id);
-        if(v.inFlight.has(id) || v.thumbs.has(id))continue;
+        if(v.inFlight.has(id)){v.queue.add(id);break;}
+        if(v.thumbs.has(id))continue;
         v.loadingThumbs++;v.inFlight.add(id);
         const key=v.signature;
         UI.call('preview',{peer:v.peer,path:id,thumbnail:true}).then(result=>{
@@ -476,5 +485,5 @@ window.MobileRA = (() => {
   function refresh(){if(view && mounted(view))return load(view,true);}
   function pull(){if(view && mounted(view))return view.pending || load(view,true);}
   function poll(){if(view && mounted(view))return load(view);}
-  return {render,afterRender,back,refresh,poll,pull,addMenu};
+  return {render,afterRender,back,refresh,poll,pull,addMenu,leave};
 })();

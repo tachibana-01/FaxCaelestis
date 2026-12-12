@@ -72,7 +72,7 @@ window.Temporary = (() => {
             await FX.call('temp', image ? {kind:'image',name,data} : {kind:'text',name,text});
           } finally { submit.disabled = false; }
           FX.closeDialog();
-          await LiveRA.reload('local','',true);
+          await Commander.showRegistered('clips');
           FX.toast('已加入本机临时资源');
         },
       },

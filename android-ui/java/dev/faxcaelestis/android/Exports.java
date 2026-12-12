@@ -43,38 +43,80 @@ final class Exports {
         }
         return location();
     }
-    void remember(JSONArray ids,String tree) {
-        if (ids==null || tree.isEmpty()) return;
-        SharedPreferences.Editor editor=prefs.edit();
-        for (int i=0;i<ids.length();i++) editor.putString("pending."+ids.optString(i),tree);
-        editor.commit();
+    String destinationTree(JSONObject task) {
+        // A user-selected retry folder (and older pending exports) takes
+        // precedence over the original destination. Neither URI goes to JS.
+        return prefs.getString("pending."+task.optString("id"),task.optString("exportTree"));
     }
-    boolean hasPending() {
-        for (String key:prefs.getAll().keySet()) if (key.startsWith("pending.")) return true;
-        return false;
+    synchronized void recoverExport(JSONObject task, Uri changedTree, boolean localOnly) throws Exception {
+        String id=task.getString("id");
+        if(!"completed".equals(task.optString("status")) || !prefs.contains("error."+id))
+            throw new IOException("保存状态已变化，请刷新任务");
+        SharedPreferences.Editor edit=prefs.edit().remove("error."+id);
+        if(localOnly){
+            // An empty receipt means the user deliberately kept only the
+            // verified local copy. It must also survive a restart before ACK.
+            edit.putString("saved."+id,"").remove("pending."+id);
+        }else{
+            completed(task);
+            String folder=changedTree==null?destinationTree(task):changedTree.toString();
+            if(folder.isEmpty())throw new IOException("请重新选择保存位置");
+            edit.putString("pending."+id,folder).remove("saved."+id);
+        }
+        if(!edit.commit())throw new IOException("保存任务状态失败，请检查本机空间");
     }
-    void publishCompleted(JSONArray tasks) {
+    // The engine trims old history independently. Do not let old save results
+    // grow the preferences file rewritten for every subsequent export.
+    void pruneReceipts(Set<String> keys,JSONArray tasks) throws JSONException {
+        Set<String> current=new HashSet<>();
+        for(int i=0;i<tasks.length();i++)current.add(tasks.getJSONObject(i).getString("id"));
+        SharedPreferences.Editor edit=prefs.edit();
+        for(String key:keys) {
+            if((key.startsWith("saved.") || key.startsWith("error.")) && !current.contains(key.substring(6)))
+                edit.remove(key);
+        }
+        edit.apply();
+    }
+    boolean publishCompleted(JSONArray tasks,JSONArray ack) {
+        boolean active=false;
         for(int i=0;i<tasks.length();i++) {
             JSONObject task=tasks.optJSONObject(i);if(task==null)continue;
-            String id=task.optString("id"), tree=prefs.getString("pending."+id,null);
-            if(tree==null || !"completed".equals(task.optString("status")))continue;
+            String id=task.optString("id"), state=task.optString("status");
+            // Failed saves are actionable tasks, not completed history. Do not
+            // retry or release the protected input until the user decides.
+            if(prefs.contains("error."+id))continue;
+            String tree=destinationTree(task);
+            if(tree.isEmpty())continue;
+            if(!"completed".equals(state)){
+                if("running".equals(state) || "queued".equals(state))active=true;
+                continue;
+            }
+            boolean needsAck=!task.optString("exportTree").isEmpty();
+            // A service restart between saving the outcome and acknowledgement must not duplicate files.
+            if(needsAck && prefs.contains("saved."+id)){
+                ack.put(id);continue;
+            }
             try {
                 Uri out=copyTask(task,Uri.parse(tree));
                 prefs.edit().putString("saved."+id,out.toString()).remove("pending."+id).remove("error."+id).commit();
-            } catch(InterruptedIOException stop) {return;}
-            catch(Exception err) {
-                prefs.edit().putString("error."+id,PlatformSocket.message(err)).remove("pending."+id).commit();
+            } catch(Exception err) {
+                if(Thread.currentThread().isInterrupted())return true;
+                prefs.edit().putString("error."+id,PlatformSocket.message(err)).commit();
+                continue;
             }
+            if(needsAck)ack.put(id);
         }
+        return active;
     }
     void decorate(JSONArray tasks) throws Exception {
         for(int i=0;i<tasks.length();i++){
             JSONObject task=tasks.getJSONObject(i);String id=task.getString("id");
             task.put("destinationLabel","应用接收目录 / "+new File(task.optString("destination")).getName());
             String error=prefs.getString("error."+id,null), saved=prefs.getString("saved."+id,null);
-            if(error!=null)task.put("exportError",error);
-            if(saved!=null)task.put("exportUri",saved);
-            if(prefs.contains("pending."+id))task.put("exportPending",true);
+            if(error!=null)task.put("exportError",error).put("canRetryExport",!destinationTree(task).isEmpty());
+            if(saved!=null && !saved.isEmpty())task.put("exportUri",saved);
+            if(error==null && saved==null && !destinationTree(task).isEmpty())task.put("exportPending",true);
+            task.remove("exportTree");
         }
     }
     File completed(JSONObject task) throws Exception {
@@ -91,7 +133,11 @@ final class Exports {
         docs.requireGrant(tree,true);
         Uri parent=Documents.rootDocument(tree);
         String stageName=".faxcaelestis-"+UUID.randomUUID()+".partial";
-        Uri stage=create(source,parent,stageName);
+        Uri stage;
+        try{stage=create(source,parent,stageName);}
+        catch(FileNotFoundException | IllegalArgumentException | SecurityException unavailable){
+            throw new IOException("目标文件夹不可用，请恢复原位置或另选文件夹",unavailable);
+        }
         boolean published=false;
         try {
             Documents.Entry entry=docs.info(stage);

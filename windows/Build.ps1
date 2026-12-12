@@ -33,6 +33,7 @@ try {
         [IO.Compression.ZipFileExtensions]::ExtractToFile($item,(Join-Path $target $entry.Value),$true)
     }
 } finally { $sdkPackage.Dispose() }
+& (Join-Path $PSScriptRoot 'Build-Explorer.ps1') -Target $target
 $arguments = @(
     '/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',
     '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.Xaml.dll',
@@ -43,7 +44,9 @@ $arguments = @(
     "/win32manifest:$(Join-Path $PSScriptRoot 'app.manifest')",
     "/win32icon:$(Join-Path $PSScriptRoot 'ui/icon-windows.ico')",
     "/resource:$(Join-Path $PSScriptRoot 'NativeBridge.js'),FaxCaelestis.NativeBridge.js",
-    "/out:$(Join-Path $target 'FaxCaelestis.exe')"
+    "/resource:$(Join-Path $project '.work/explorer-command/Explorer.sha256'),FaxCaelestis.Explorer.sha256",
+    "/out:$(Join-Path $target 'FaxCaelestis.exe')",
+    (Join-Path $PSScriptRoot 'ExplorerRegistration.cs'), (Join-Path $PSScriptRoot 'ExplorerMenu.cs')
 )
 & $compiler @arguments (Join-Path $PSScriptRoot 'Host.cs') (Join-Path $PSScriptRoot 'ProductEngine.cs') (Join-Path $PSScriptRoot 'ProductSettings.cs') (Join-Path $PSScriptRoot 'WindowPlacement.cs') (Join-Path $PSScriptRoot 'ResourceThumbnail.cs') (Join-Path $PSScriptRoot 'ShellFolderPicker.cs') (Join-Path $PSScriptRoot 'NativeClipboard.cs') (Join-Path $PSScriptRoot 'ClipboardCoordinator.cs') (Join-Path $PSScriptRoot 'VirtualFileDrop.cs') (Join-Path $PSScriptRoot 'ShellDragImage.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Desktop host compilation failed.' }
@@ -60,6 +63,7 @@ try {
 } finally { Pop-Location }
 Copy-Item -LiteralPath (Join-Path $goRoot 'LICENSE') -Destination (Join-Path $target 'Go-LICENSE.txt') -Force
 Copy-Item -LiteralPath (Join-Path $sysDir 'LICENSE') -Destination (Join-Path $target 'Go-sys-LICENSE.txt') -Force
+Copy-Item -LiteralPath (Join-Path $project 'LICENSE') -Destination (Join-Path $target 'LICENSE') -Force
 $html = Get-Content -Raw -LiteralPath (Join-Path $ui 'index.html')
 $assets = @('index.html','icon-windows.ico') + @([regex]::Matches($html,'(?:src|href)="([a-zA-Z0-9_.-]+)"') | ForEach-Object {$_.Groups[1].Value}) | Sort-Object -Unique
 if ($assets -contains 'fixtures.js' -or $assets -contains 'shared.js') {throw 'The release entry still loads simulation data.'}
@@ -67,13 +71,12 @@ $deployed = (New-Item -ItemType Directory -Force (Join-Path $target 'ui')).FullN
 foreach ($asset in $assets) {
     Copy-Item -LiteralPath (Join-Path $ui $asset) -Destination (Join-Path $deployed $asset) -Force
 }
-Copy-Item -LiteralPath (Join-Path $project 'LICENSE') -Destination (Join-Path $target 'LICENSE') -Force
 if ($Package) {
     $archivePath = Join-Path (Split-Path -Parent $target) 'FaxCaelestis-Windows-x64.zip'
     $tmpPath = "$archivePath.$([guid]::NewGuid().ToString('N')).tmp"
     $release = [IO.Compression.ZipFile]::Open($tmpPath,[IO.Compression.ZipArchiveMode]::Create)
     try {
-        $entries = @($files.Values) + @('FaxCaelestis.exe','FaxCaelestis.Service.exe','LICENSE','Go-LICENSE.txt','Go-sys-LICENSE.txt') + @($assets | ForEach-Object {"ui/$_"})
+        $entries = @($files.Values) + @('FaxCaelestis.exe','FaxCaelestis.Service.exe','FaxCaelestis.Explorer.dll','LICENSE','Go-LICENSE.txt','Go-sys-LICENSE.txt') + @($assets | ForEach-Object {"ui/$_"})
         foreach ($entry in $entries) {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($release,(Join-Path $target $entry),$entry)
         }

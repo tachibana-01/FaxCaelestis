@@ -22,6 +22,7 @@ import (
 	"unicode"
 
 	"faxcaelestis/access"
+	"faxcaelestis/catalog"
 	"faxcaelestis/discovery"
 	"faxcaelestis/peer"
 )
@@ -134,9 +135,10 @@ func (a *App) check(ctx context.Context, hint *endpoint) (string, error) {
 	if p.session != nil && (p.medium == "auto" || p.medium == "" || p.medium == r.medium) && (prev == nil || prev.local != r.local) {
 		_, err = a.sessionLocked(r.id, p)
 	}
+	display := p.info()
 	a.mu.Unlock()
-	if rec, ok := a.policy.Record(r.id); ok && rec.Name != info.Name {
-		_ = a.policy.NoteName(r.id, info.Name)
+	if rec, ok := a.policy.Record(r.id); ok && (rec.Name != strings.TrimSpace(display.Name) || display.Platform != "" && rec.Platform != display.Platform) {
+		_ = a.policy.NotePeer(r.id, display)
 	}
 	return info.Name, err
 }
@@ -169,7 +171,7 @@ func (a *App) offerReturnRoute(id, address, localIP string) {
 	}
 	if p := a.peers[id]; p != nil {
 		for _, r := range p.routes {
-			if r.address == address && !r.unreachable && time.Since(r.seen) < 10*time.Second {
+			if r.address == address && (r.local == "" || r.local == localIP) && !r.unreachable && time.Since(r.seen) < 10*time.Second {
 				a.mu.Unlock()
 				return
 			}
@@ -361,7 +363,15 @@ func (a *App) addKnownRoutes(start time.Time, probes map[endpointKey]*endpoint) 
 	for id, p := range a.peers {
 		for k, r := range p.routes {
 			age := start.Sub(r.seen)
-			sameLink := r.local != "" && a.ifaces[r.medium] == r.local
+			current := a.ifaces[r.medium]
+			sameLink := r.local != "" && current == r.local
+			// A confirmed address change invalidates this socket binding now.
+			// Keep the peer/session for a new proof. A temporarily empty
+			// interface snapshot alone is not evidence of a change.
+			if current != "" && r.local != "" && current != r.local && !r.unreachable {
+				r.unreachable = true
+				r.client.CloseIdleConnections()
+			}
 			// A phone can stop receiving multicast while its TCP listener is
 			// fully usable. Give its verified address a unicast check on the
 			// same interface. Bound how long unconfirmed addresses can survive.
@@ -424,6 +434,9 @@ func (a *App) unconfirmedLocked(start time.Time, checked map[endpointKey]*endpoi
 	for _, p := range a.peers {
 		for _, r := range p.routes {
 			key := keyOf(r)
+			if current := a.ifaces[r.medium]; current != "" && r.local != "" && r.local != current {
+				continue
+			}
 			if !r.seen.Before(start) || checked[key] != nil {
 				continue
 			}
@@ -524,9 +537,12 @@ func (a *App) snapshot() any {
 		n := rec.Name
 		active := []string{}
 		medium := "auto"
-		var address, outbound, platform string
+		var address, outbound string
+		platform := rec.Platform
 		if p := a.peers[id]; p != nil {
-			platform = p.platform
+			if p.platform != "" {
+				platform = p.platform
+			}
 			for _, r := range p.active(time.Now()) {
 				if !slices.Contains(active, r.medium) {
 					active = append(active, r.medium)
@@ -678,6 +694,8 @@ func (a *App) fetch(ctx context.Context, id, op, path string, thumb bool, dst an
 					return errors.New("对方开放区已变化，请重新搜索")
 				}
 				return errors.New("资源状态已改变")
+			case 422:
+				return fmt.Errorf("目录项目超过 %d 项，请对方开放较小的子目录", catalog.MaxEntries)
 			case 429:
 				return errors.New("设备忙，请稍后重试")
 			default:

@@ -75,7 +75,7 @@ final class Documents {
             return new Entry(uri,name,mime,c.isNull(1)?-1:c.getLong(1));
         }
     }
-    private List<Entry> children(Uri tree, String parent) throws IOException {
+    private List<Entry> children(Uri tree, String parent, String wanted) throws IOException {
         if (!DocumentsContract.isTreeUri(tree)) throw new FileNotFoundException("此授权不含子目录");
         Uri query = DocumentsContract.buildChildDocumentsUriUsingTree(tree,parent);
         List<Entry> entries = new ArrayList<>();
@@ -84,9 +84,13 @@ final class Documents {
             if (c == null || c.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING)
                     || c.getExtras().getString(DocumentsContract.EXTRA_ERROR) != null) throw new IOException("文档提供程序尚未返回完整目录");
             while (c.moveToNext()) {
-                if (!safeName(c.getString(1))) continue;
-                if (entries.size()>=4096) throw new IOException("目录超过 4096 项，请开放较小的子目录");
-                if (!names.add(c.getString(1))) throw new IOException("系统目录中有无法区分的同名项目");
+                String name=c.getString(1);
+                if (!safeName(name)) continue;
+                if (names.size()>=4096) throw new IOException("目录超过 4096 项，请开放较小的子目录");
+                if (!names.add(name)) throw new IOException("系统目录中有无法区分的同名项目");
+                // A path lookup still checks all names for ambiguity but only
+                // builds a provider URI and metadata for the requested child.
+                if (wanted!=null && !wanted.equals(name)) continue;
                 entries.add(new Entry(DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0)),c));
             }
         }
@@ -100,17 +104,16 @@ final class Documents {
         for (int i=0; i<names.length(); i++) {
             String name=names.getString(i);
             if (!entry.dir || !safeName(name)) throw new FileNotFoundException("资源位置无效");
-            Entry next=null;
-            for (Entry ch: children(root,entry.id)) if (name.equals(ch.name)) {next=ch;break;}
-            if (next==null) throw new FileNotFoundException("此资源已移除或移动");
-            entry=next;
+            List<Entry> match=children(root,entry.id,name);
+            if (match.isEmpty()) throw new FileNotFoundException("此资源已移除或移动");
+            entry=match.get(0);
         }
         return entry;
     }
     JSONArray list(Uri root, Entry entry) throws Exception {
         if (!entry.dir) throw new IOException("此项目不是目录");
         JSONArray out=new JSONArray();
-        for (Entry child:children(root,entry.id)) out.put(child.metadata());
+        for (Entry child:children(root,entry.id,null)) out.put(child.metadata());
         return out;
     }
 }

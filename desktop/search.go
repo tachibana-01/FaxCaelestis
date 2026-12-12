@@ -35,8 +35,6 @@ type searchResults struct {
 	Truncated bool         `json:"truncated"`
 }
 
-type sourceSearch struct{ cancel context.CancelFunc }
-
 func searchTerm(query string) (string, error) {
 	q := strings.TrimSpace(query)
 	if q == "" || len(q) > 1024 || !utf8.ValidString(q) {
@@ -102,25 +100,14 @@ func (a *App) serveSearch(w http.ResponseWriter, r *http.Request, query string) 
 // An explicit registration withdrawal cancels even a completed scan that is
 // still writing results. A peer's policy lease is inherited through ctx.
 func (a *App) searchOwn(ctx context.Context, term string, w http.ResponseWriter) (searchResults, error) {
-	a.areaMu.Lock()
-	if len(a.searches) >= 2 {
-		a.areaMu.Unlock()
+	select {
+	case a.searchSlots <- struct{}{}:
+		defer func() { <-a.searchSlots }()
+	default:
 		return searchResults{}, errSearchBusy
 	}
-	// Include time spent delivering the bounded response to a slow peer.
-	op, cancel := context.WithTimeout(ctx, 20*time.Second)
-	lease := &sourceSearch{cancel}
-	if a.searches == nil {
-		a.searches = make(map[*sourceSearch]struct{})
-	}
-	a.searches[lease] = struct{}{}
-	a.areaMu.Unlock()
-	defer func() {
-		a.areaMu.Lock()
-		delete(a.searches, lease)
-		a.areaMu.Unlock()
-		cancel()
-	}()
+	op, done := a.beginMetadataRead(ctx, "")
+	defer done()
 	scan, endScan := context.WithTimeout(op, searchBudget)
 	result, err := a.scanNames(scan, term)
 	endScan()

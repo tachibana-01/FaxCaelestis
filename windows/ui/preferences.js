@@ -36,6 +36,36 @@ window.Preferences = (() => {
       '</small></div><select data-route="' + h(p.id) + '" aria-label="通信介质"><option value="auto">自动选择</option>' +
       all.map(n=>'<option value="'+h(n)+'" '+(p.medium===n?'selected':'')+'>'+h(n)+'</option>').join('')+'</select></div>';
   }
+  async function explorerMenu(page) {
+    const select = page.querySelector('#pref-explorer');
+    const note = page.querySelector('#pref-explorer-note');
+    let current = 'off';
+    function show(state) {
+      current = state.mode === 'other' ? 'off' : state.mode;
+      const options = [['off', '关闭']];
+      if (!state.installed) options.push(['classic','经典菜单']);
+      if (state.modern) options.push(['modern','Windows 11 一级菜单（试用）']);
+      select.replaceChildren(...options.map(([value,name]) => new Option(name,value)));
+      select.value = current;
+      select.disabled = false;
+      note.textContent = state.mode === 'other' ? '已关联另一份程序。开启后将改用当前副本。' :
+        current === 'modern' ? '已关联当前程序。移动程序前请先关闭此入口。' :
+        state.modern && !state.installed ? '经典菜单位于「显示更多选项」。一级菜单需另下载未签名扩展，由管理员确认安装到此电脑的所有账户。' :
+        '在文件和文件夹上右键即可登记，移动程序前请先关闭此入口。';
+    }
+    try { show(await FX.call('explorerStatus')); }
+    catch (e) { note.textContent = e.message; return; }
+    select.onchange = async () => {
+      select.disabled = true;
+      note.textContent = '正在更新菜单…';
+      try { show(await FX.call('explorerToggle', {mode:select.value})); }
+      catch (e) {
+        select.value = current;
+        select.disabled = false;
+        note.textContent = e.message;
+      }
+    };
+  }
   function render() {
     const device = FX.localDevice;
     const addresses = device.addresses?.length ? device.addresses : [device.address || '正在启动监听'];
@@ -48,10 +78,14 @@ window.Preferences = (() => {
       '</small></div><button class="btn" data-pref="folder">更改位置</button></div></div></section>' +
       '<section class="pref-section"><h2>窗口</h2><div class="panel settingsRows"><div class="setting"><div><strong>关闭主窗口时</strong><small>收至托盘会保留资源窗口和传输任务。</small></div>' +
       '<select id="pref-bg"><option value="tray"' + (FX.settings.background?' selected':'') + '>最小化至托盘</option><option value="exit"' +
-      (FX.settings.background?'':' selected') + '>退出 FaxCaelestis</option></select></div></div></section></section>';
+      (FX.settings.background?'':' selected') + '>退出 FaxCaelestis</option></select></div></div></section>' +
+      '<section class="pref-section"><h2>文件资源管理器</h2><div class="panel settingsRows"><div class="setting">' +
+      '<div><strong>右键加入 FaxCaelestis 开放区</strong><small id="pref-explorer-note" role="status"></small></div>' +
+      '<select id="pref-explorer" aria-label="资源管理器右键菜单" disabled></select></div></div></section></section>';
   }
   function bind() {
     const page = document.querySelector('[data-pref-page]');
+    explorerMenu(page);
     page.querySelector('[data-pref=connect]').onclick = connect;
     page.querySelector('[data-pref=folder]').onclick = () => FX.pickFolder(folder=>folder && FX.saveSettings({destination:folder}));
     page.querySelector('#pref-bg').onchange = e => FX.setCloseBehavior(e.target.value==='tray');
