@@ -76,7 +76,7 @@ if ($Package) {
     $tmpPath = "$archivePath.$([guid]::NewGuid().ToString('N')).tmp"
     $release = [IO.Compression.ZipFile]::Open($tmpPath,[IO.Compression.ZipArchiveMode]::Create)
     try {
-        $entries = @($files.Values) + @('FaxCaelestis.exe','FaxCaelestis.Service.exe','FaxCaelestis.Explorer.dll','LICENSE','Go-LICENSE.txt','Go-sys-LICENSE.txt') + @($assets | ForEach-Object {"ui/$_"})
+        $entries = @($files.Values) + @('FaxCaelestis.exe','FaxCaelestis.Service.exe','FaxCaelestis.Explorer.dll','FaxCaelestis.Explorer.msix','LICENSE','Go-LICENSE.txt','Go-sys-LICENSE.txt') + @($assets | ForEach-Object {"ui/$_"})
         foreach ($entry in $entries) {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($release,(Join-Path $target $entry),$entry)
         }

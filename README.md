@@ -28,7 +28,7 @@ You can share files, folders, and temporary text or images. Search across your o
 | Menu | What you need |
 | --- | --- |
 | Classic (经典菜单) | Included in the portable ZIP. No administrator rights required. On Windows 11 look under **Show more options** or press Shift+F10. |
-| Windows 11 primary menu (一级菜单 · preview) | Optional x64 integration. Download [FaxCaelestis.Explorer.msix](https://github.com/tachibana-01/FaxCaelestis/releases/download/v1.6.0/FaxCaelestis.Explorer.msix) from the **same release** as the ZIP. Place it beside `FaxCaelestis.exe`, then choose the primary menu in Settings. The app checks that the file matches this build before asking for elevation. |
+| Windows 11 primary menu (一级菜单 · preview) | Included in the ZIP as `FaxCaelestis.Explorer.msix` beside `FaxCaelestis.exe`. Extract the entire ZIP and opt in from Settings. Extraction alone installs nothing. The app checks the bundled extension before requesting elevation. |
 
 The preview uses an **unsigned** shell extension. [Microsoft describes unsigned installation as a testing feature](https://learn.microsoft.com/windows/msix/package/unsigned-package). Installation through Windows PowerShell requires administrator approval and installs the component system-wide. Each account chooses its own portable app path. Windows policy can block installation, and Explorer controls command placement. If the command appears under App extensions, check **Customize menu → App extensions** where available. If installation is blocked or you prefer to avoid elevation, use the classic menu. No certificate import or Developer Mode is required.
 
@@ -82,7 +82,7 @@ From the repository root, run:
 pwsh -NoProfile -File .\windows\Build.ps1 -Package
 ```
 
-Install the Visual Studio **Desktop development with C++** tools and a Windows 11 SDK including MakeAppx. The script uses the Windows .NET Framework x64 compiler and downloads the pinned WebView2 SDK from NuGet. It writes the portable ZIP to `build/FaxCaelestis-Windows-x64.zip` and the optional companion to `build/windows-x64/FaxCaelestis.Explorer.msix`. Use the companion generated in the same build.
+Install the Visual Studio **Desktop development with C++** tools and a Windows 11 SDK including MakeAppx. The script uses the Windows .NET Framework x64 compiler and downloads the pinned WebView2 SDK from NuGet. It writes `build/FaxCaelestis-Windows-x64.zip` with the matching `FaxCaelestis.Explorer.msix` and `FaxCaelestis.exe` at the archive root.
 
 ### Android
 
@@ -101,7 +101,7 @@ FaxCaelestis 让每台设备管理自己的只读开放区。来源设备决定�
 ### 从系统添加资源
 
 - **Windows** 在「设置 → 文件资源管理器」开启右键菜单。经典菜单随便携包提供，无需管理员权限。Windows 11 下可从「显示更多选项」进入。右键单个或多个文件、文件夹，选择「加入 FaxCaelestis 开放区」，即使程序未运行也能登记原路径。
-- **Windows 11 一级菜单（可选试用）** 将同版 Release 的 `FaxCaelestis.Explorer.msix` 放到主程序旁，再从应用设置启用。此扩展未签名，需管理员确认安装到整台电脑，按账户关联当前程序。系统策略可能阻止安装，菜单位置也由资源管理器决定。若归入「应用扩展」，可在支持的系统上通过「自定义菜单」调整。移动程序前先关闭菜单，卸载扩展请到 Windows「已安装的应用」。
+- **Windows 11 一级菜单（可选试用）** `FaxCaelestis.Explorer.msix` 已随 Windows 便携包提供，与主程序位于同一目录。一级菜单默认关闭，解压不会自动安装。需要时从「设置 → 文件资源管理器」启用。此扩展未签名，需管理员确认安装到整台电脑，按账户关联当前程序。系统策略可能阻止安装，菜单位置也由资源管理器决定。若归入「应用扩展」，可在支持的系统上通过「自定义菜单」调整。移动程序前先关闭菜单，卸载扩展请到 Windows「已安装的应用」。
 - **Android** 从其他应用分享给 FaxCaelestis，确认后加入临时资源。服务停止时清除暂存副本。希望长期开放原件时，请在应用内登记。
 
 ### 传输中断

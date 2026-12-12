@@ -45,14 +45,14 @@ internal static class ExplorerMenu {
     }
     static void InstallPackage() {
         string package = Path.Combine(Folder, "FaxCaelestis.Explorer.msix");
-        if (!File.Exists(package)) throw new FileNotFoundException("请从同版 GitHub Release 下载可选的 FaxCaelestis.Explorer.msix，放到主程序旁再试。也可直接使用经典菜单。");
-        // The optional preview is distributed separately. Check it before UAC
+        if (!File.Exists(package)) throw new FileNotFoundException("请完整解压 Windows 便携包，确保 FaxCaelestis.Explorer.msix 与主程序位于同一目录。");
+        // Check the bundled preview before UAC
         // and keep the verified file open read-only until deployment completes.
         using (var input = new FileStream(package, FileMode.Open, FileAccess.Read, FileShare.Read))
         using (var hash = SHA256.Create())
         using (var pin = new StreamReader(typeof(ExplorerMenu).Assembly.GetManifestResourceStream("FaxCaelestis.Explorer.sha256"))) {
             if (BitConverter.ToString(hash.ComputeHash(input)).Replace("-", "") != pin.ReadToEnd().Trim())
-                throw new InvalidOperationException("菜单扩展与当前程序不匹配。请从同一次发布重新下载。");
+                throw new InvalidOperationException("菜单扩展与当前程序不匹配。请重新完整解压同一份 Windows 便携包。");
             InstallVerifiedPackage(package);
         }
     }

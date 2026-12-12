@@ -50,7 +50,7 @@ window.Preferences = (() => {
       select.disabled = false;
       note.textContent = state.mode === 'other' ? '已关联另一份程序。开启后将改用当前副本。' :
         current === 'modern' ? '已关联当前程序。移动程序前请先关闭此入口。' :
-        state.modern && !state.installed ? '经典菜单位于「显示更多选项」。一级菜单需另下载未签名扩展，由管理员确认安装到此电脑的所有账户。' :
+        state.modern && !state.installed ? '经典菜单位于「显示更多选项」。一级菜单扩展已随包提供，未签名，仅在启用时需管理员确认安装到整台电脑。' :
         '在文件和文件夹上右键即可登记，移动程序前请先关闭此入口。';
     }
     try { show(await FX.call('explorerStatus')); }
